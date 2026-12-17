@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Tracking{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Set up</span>
+    <h1>What you're tracking</h1>
+    <p class="sub">Add a competitor's range, paste product links or upload your spreadsheet. New products are picked up on the next nightly run (1 AM Sydney time).</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="section-head"><h2>Ranges</h2><span class="meta">{{ ranges|length }}</span></div>
+  {% if ranges %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Range</th><th>Competitor</th><th>Retailer</th><th>Labels</th><th class="num">Products</th><th>Found by</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for item in ranges %}{% set r = item.range %}
+        <tr class="{{ 'dim' if not r.active }}">
+          <td class="strong">{{ r.name }}</td>
+          <td>{{ item.competitor }}</td>
+          <td>{{ retailer_names.get(r.retailer, r.retailer) }}</td>
+          <td>{% for k, v in (r.label_filter or {}).items() %}<span class="chip">{{ (v if v is string else v|join('/'))|label }}</span> {% endfor %}</td>
+          <td class="num">{% if item.products %}<a href="{{ url_for('products', aid=account.id, range=r.name) }}">{{ item.products }}</a>{% else %}<span class="meta" style="display:inline">next run</span>{% endif %}</td>
+          <td class="meta-cell">{{ 'Whole store' if r.kind == 'sitemap' else 'Category page' }}{% if r.seed_urls %} + {{ r.seed_urls|length }} category page{{ 's' if r.seed_urls|length != 1 }}{% endif %}</td>
+          <td>{% if r.active %}<span class="badge good"><span class="dot good"></span>Active</span>{% else %}<span class="badge muted">Paused</span>{% endif %}</td>
+          <td>{% if user.role == 'admin' %}
+            <form method="post" action="{{ url_for('toggle_range', aid=account.id, rid=r.id, action='pause' if r.active else 'resume') }}">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <button class="button ghost small" type="submit">{{ 'Pause' if r.active else 'Resume' }}</button>
+            </form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">Nothing tracked yet. Add a competitor's range below.</div>
+  {% endif %}
+</section>
+
+{% if user.role != 'admin' %}
+  <div class="card"><div class="empty-state">Ask an admin on your team to add competitors.</div></div>
+{% elif not retailers %}
+  <div class="card"><div class="empty-state">No retailers are switched on yet.</div></div>
+{% else %}
+<div class="grid-2">
+  <section class="card">
+    <h2>Add a competitor's range</h2>
+    <p class="meta">Every product at the retailer with these labels is tracked. Add the retailer's own category pages to catch anything missing from its product list.</p>
+    <form method="post" action="{{ url_for('add_range', aid=account.id) }}" class="auth-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="form-grid">
+        <label><span>Competitor brand</span><input class="input plain-input" name="competitor" required placeholder="e.g. Bonds"></label>
+        <label><span>Retailer</span>
+          <select class="select" name="retailer" style="width:100%">
+            {% for key, r in retailers.items() %}<option value="{{ key }}">{{ r.name }}</option>{% endfor %}
+          </select></label>
+        <label><span>Department</span>
+          <select class="select" name="department" style="width:100%">
+            <option value="">Any</option>
+            {% for d in departments %}<option value="{{ d }}">{{ d|label|capitalize }}</option>{% endfor %}
+          </select></label>
+        <label><span>Category</span>
+          <select class="select" name="category" style="width:100%" required>
+            {% for c in categories %}{% if c not in ('other', 'gift_card') %}<option value="{{ c }}">{{ c|label|capitalize }}</option>{% endif %}{% endfor %}
+          </select></label>
+      </div>
+      <label><span>Name for this range</span><input class="input plain-input" name="name" required placeholder="e.g. Women's socks"></label>
+      <label><span>Retailer's category pages <span class="meta" style="display:inline">(optional, one per line)</span></span>
+        <textarea class="input plain-input textarea" name="seeds" rows="3" placeholder="https://www.bonds.com.au/womens/socks-hosiery.html"></textarea></label>
+      <button class="button" type="submit">Start tracking</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Add products directly</h2>
+    <p class="meta">Paste product links, one per line or separated by spaces.</p>
+    <form method="post" action="{{ url_for('add_urls', aid=account.id) }}" class="auth-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="form-grid">
+        <label><span>Competitor brand</span><input class="input plain-input" name="competitor" required></label>
+        <label><span>Range name <span class="meta" style="display:inline">(optional)</span></span><input class="input plain-input" name="category"></label>
+      </div>
+      <textarea class="input plain-input textarea" name="urls" rows="4" required placeholder="https://www.bonds.com.au/..."></textarea>
+      <button class="button" type="submit">Add products</button>
+    </form>
+
+    <h3>Or upload your spreadsheet</h3>
+    <p class="meta">Save it as CSV. It needs a column of product links (called URL or Link); Brand and Category columns are used if present.</p>
+    <form method="post" action="{{ url_for('upload_csv', aid=account.id) }}" enctype="multipart/form-data" class="auth-form" style="margin-top:10px">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input class="input plain-input file-input" type="file" name="file" accept=".csv,text/csv" required>
+      <label><span>Competitor, if your sheet has no Brand column</span><input class="input plain-input" name="competitor"></label>
+      <button class="button ghost" type="submit">Upload CSV</button>
+    </form>
+  </section>
+</div>
+<p class="meta">Retailers available: {{ retailers.values()|map(attribute='name')|join(', ') }}. More are added once their terms and robots.txt have been checked.</p>
+{% endif %}
+{% endblock %}

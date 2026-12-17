@@ -200,3 +200,33 @@ def import_csv(
             else:
                 result.already_tracked += 1
     return result
+
+
+def set_range_active(session: Session, account: Account, range_id: int, active: bool) -> WatchedRange:
+    """Pause or resume a range. Pausing stops scraping its products (history is kept)."""
+    rng = session.get(WatchedRange, range_id)
+    if rng is None or rng.account_id != account.id:
+        raise TrackingError("No such range")
+    rng.active = active
+    products = session.scalars(select(TrackedProduct).where(
+        TrackedProduct.range_id == range_id, TrackedProduct.source == "range")).all()
+    for p in products:
+        if not active and p.active:
+            p.active, p.removed_reason = False, "paused"
+        elif active and not p.active and p.removed_reason == "paused":
+            p.active, p.removed_reason = True, None
+    return rng
+
+
+def range_summary(session: Session, account: Account) -> list[dict]:
+    from sqlalchemy import func
+
+    counts = dict(session.execute(
+        select(TrackedProduct.range_id, func.count()).where(
+            TrackedProduct.account_id == account.id, TrackedProduct.active.is_(True)).group_by(TrackedProduct.range_id)
+    ).all())
+    rows = session.execute(
+        select(WatchedRange, Competitor.name).join(Competitor, Competitor.id == WatchedRange.competitor_id)
+        .where(WatchedRange.account_id == account.id).order_by(WatchedRange.id)
+    ).all()
+    return [{"range": r, "competitor": c, "products": counts.get(r.id, 0)} for r, c in rows]

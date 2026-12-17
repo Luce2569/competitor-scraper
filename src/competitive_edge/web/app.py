@@ -23,7 +23,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
-from .. import auth, export
+from .. import auth, export, tracking
 from ..corrections import CorrectionError, correct_labels, recent_corrections, sibling_urls
 from ..models import (
     Account,
@@ -272,6 +272,107 @@ def create_app(
             except auth.AuthError as exc:
                 error = str(exc)
         return render_template("auth.html", mode="signup", error=error, form=request.form)
+
+    # -- tracking setup (PRD US2, US3) --------------------------------------------------
+
+    enabled_retailers = {k: r for k, r in load_retailers(retailers_dir).items() if r.enabled}
+    app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # CSV uploads
+
+    @app.get("/a/<int:aid>/tracking")
+    def tracking_page(aid: int):
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            return render_template("tracking.html", **common(s, account),
+                                   ranges=tracking.range_summary(s, account), retailers=enabled_retailers,
+                                   departments=DEPARTMENTS, categories=CATEGORIES)
+
+    @app.post("/a/<int:aid>/tracking/range")
+    def add_range(aid: int):
+        require_admin()
+        f = request.form
+        label_filter = {k: f[k] for k in ("department", "category", "style") if f.get(k)}
+        seeds = [u.strip() for u in (f.get("seeds") or "").splitlines() if u.strip()]
+        name = (f.get("name") or "").strip()
+        competitor = (f.get("competitor") or "").strip()
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            try:
+                if not competitor or not name:
+                    raise tracking.TrackingError("Give the competitor and a name for the range.")
+                if f.get("retailer") not in enabled_retailers:
+                    raise tracking.TrackingError("Choose one of the retailers listed.")
+                if "category" not in label_filter:
+                    raise tracking.TrackingError("Choose a category.")
+                tracking.watch_labelled_range(s, account, competitor, name, f["retailer"], label_filter,
+                                              enabled_retailers, seeds or None)
+            except tracking.TrackingError as exc:
+                flash(str(exc), "error")
+            else:
+                flash(f"Watching {competitor}: {name}. Products appear after the next nightly run.")
+        return redirect(url_for("tracking_page", aid=aid))
+
+    @app.post("/a/<int:aid>/tracking/urls")
+    def add_urls(aid: int):
+        require_admin()
+        urls = [u.strip() for u in (request.form.get("urls") or "").split() if u.strip()]
+        competitor = (request.form.get("competitor") or "").strip()
+        added, problems = 0, []
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            if not competitor:
+                flash("Give the competitor these products belong to.", "error")
+                return redirect(url_for("tracking_page", aid=aid))
+            for url in urls[:500]:
+                try:
+                    _, created = tracking.track_url(s, account, competitor, url, enabled_retailers,
+                                                    (request.form.get("category") or None))
+                    added += created
+                except tracking.TrackingError as exc:
+                    problems.append(str(exc))
+        flash(f"Added {added} product{'s' if added != 1 else ''}."
+              + (f" {len(problems)} skipped: {problems[0]}" if problems else ""), "error" if problems and not added else "ok")
+        return redirect(url_for("tracking_page", aid=aid))
+
+    @app.post("/a/<int:aid>/tracking/csv")
+    def upload_csv(aid: int):
+        require_admin()
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            flash("Choose a CSV file to upload.", "error")
+            return redirect(url_for("tracking_page", aid=aid))
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "upload.csv")
+            upload.save(path)
+            with session_scope(engine) as s:
+                account = account_or_404(s, aid)
+                try:
+                    result = tracking.import_csv(s, account, path, enabled_retailers,
+                                                 (request.form.get("competitor") or "").strip() or None)
+                except (UnicodeDecodeError, ValueError):
+                    flash("That file couldn't be read. Save your spreadsheet as CSV (UTF-8) and try again.", "error")
+                    return redirect(url_for("tracking_page", aid=aid))
+        msg = f"Imported {result.added} new product{'s' if result.added != 1 else ''}"
+        if result.already_tracked:
+            msg += f", {result.already_tracked} already tracked"
+        if result.errors:
+            msg += f", {len(result.errors)} rows skipped (first: {result.errors[0]})"
+        flash(msg + ".", "error" if result.errors and not result.added else "ok")
+        return redirect(url_for("tracking_page", aid=aid))
+
+    @app.post("/a/<int:aid>/tracking/range/<int:rid>/<action>")
+    def toggle_range(aid: int, rid: int, action: str):
+        require_admin()
+        if action not in ("pause", "resume"):
+            abort(404)
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            try:
+                rng = tracking.set_range_active(s, account, rid, action == "resume")
+            except tracking.TrackingError:
+                abort(404)
+            flash(f"{'Resumed' if action == 'resume' else 'Paused'} {rng.name}.")
+        return redirect(url_for("tracking_page", aid=aid))
 
     @app.get("/a/<int:aid>/team")
     def team(aid: int):

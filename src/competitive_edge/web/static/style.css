@@ -398,3 +398,8 @@ table.data a.sort.active { color: var(--text); }
 .copy-row { display: flex; gap: 10px; margin-top: 12px; }
 .copy-row .input { flex: 1; font-family: "Cascadia Code", ui-monospace, monospace; font-size: 12.5px; }
 .invite-ready { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+.textarea { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; font-family: inherit; line-height: 1.5; }
+.file-input { height: auto; padding: 9px 12px; }
+.file-input::file-selector-button { font: inherit; font-size: 12.5px; margin-right: 10px; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--inset); color: var(--text); cursor: pointer; }
