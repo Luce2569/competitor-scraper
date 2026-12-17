@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import thumb %}
+{% block title %}Labels{% endblock %}
+{% macro with_args() -%}
+  {%- set params = args.to_dict() -%}{%- set _ = params.update(kwargs) -%}
+  {{- url_for('labels', aid=account.id, **params) -}}
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Teach the labeller</span>
+    <h1>Labels</h1>
+    <p class="sub">Every product gets the same labels so ranges compare fairly. Fix anything that's wrong:
+      your corrections apply straight away, are never overwritten, and become examples the AI labeller learns from.</p>
+  </div>
+</div>
+
+<form class="toolbar" method="get">
+  <label class="field"><span class="sr-only">Search</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input class="input" type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search product name"></label>
+  <label><span class="sr-only">Department</span>
+    <select class="select" name="department" onchange="this.form.submit()">
+      <option value="">All departments</option>
+      {% for d in departments %}<option value="{{ d }}" {% if args.get('department') == d %}selected{% endif %}>{{ d|label|capitalize }}</option>{% endfor %}
+    </select></label>
+  <label><span class="sr-only">Category</span>
+    <select class="select" name="category" onchange="this.form.submit()">
+      <option value="">All categories</option>
+      {% for c in categories %}<option value="{{ c }}" {% if args.get('category') == c %}selected{% endif %}>{{ c|label|capitalize }}</option>{% endfor %}
+    </select></label>
+  <label><span class="sr-only">In range</span>
+    <select class="select" name="status" onchange="this.form.submit()">
+      <option value="">In or out of your ranges</option>
+      <option value="in" {% if args.get('status') == 'in' %}selected{% endif %}>In your ranges</option>
+      <option value="out" {% if args.get('status') == 'out' %}selected{% endif %}>Left out of your ranges</option>
+    </select></label>
+  <label><span class="sr-only">Labelled by</span>
+    <select class="select" name="source" onchange="this.form.submit()">
+      <option value="">Labelled by anyone</option>
+      {% for v, t in [('manual', 'You (corrected)'), ('llm', 'AI'), ('rules', 'Keyword rules')] %}
+        <option value="{{ v }}" {% if args.get('source') == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select></label>
+  <span class="spacer"></span>
+  <nav class="segmented" aria-label="Scope">
+    <a href="{{ with_args(scope='ranges') }}" {% if args.get('scope', 'ranges') != 'all' %}aria-current="true"{% endif %}>Near your ranges</a>
+    <a href="{{ with_args(scope='all') }}" {% if args.get('scope') == 'all' %}aria-current="true"{% endif %}>Whole store</a>
+  </nav>
+</form>
+<p class="result-count">{{ total }} listing{{ 's' if total != 1 }}{% if total > items|length %}, showing the first {{ items|length }}. Narrow the filters to see more{% endif %}.
+  “Near your ranges” = tracked, or listed on one of your ranges' category pages, so mistakes that keep products out show up here too.</p>
+
+{% if items %}
+<div class="card">
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th><span class="sr-only">Image</span></th><th>Product</th><th>Department</th><th>Category</th><th>Style</th>
+        <th class="num">Pack</th><th>Colour</th><th>Fibre</th><th>By</th><th>Range</th><th><span class="sr-only">Edit</span></th></tr></thead>
+      <tbody>
+      {% for it in items %}{% set l = it.label %}
+        <tr>
+          <td>{{ thumb(it.product.image_url if it.product else none, '') }}</td>
+          <td class="name-col">
+            {% if it.product %}<a href="{{ url_for('product', aid=account.id, pid=it.product.id) }}">{{ it.name }}</a>{% else %}<span class="strong">{{ it.name|capitalize }}</span>{% endif %}
+            {% if l.hint %}<span class="meta block">listed under “{{ l.hint }}”</span>{% endif %}
+          </td>
+          <td>{{ l.department|label|capitalize }}</td>
+          <td>{{ l.category|label|capitalize }}</td>
+          <td><span class="chip">{{ l.style|label }}</span></td>
+          <td class="num">{{ l.pack_size }}</td>
+          <td>{{ l.colour_family|label|capitalize }}</td>
+          <td>{{ l.main_fibre|label|capitalize }}</td>
+          <td>{% if l.source == 'manual' %}<span class="badge good"><span class="dot good"></span>You</span>
+              {% elif l.source == 'llm' %}<span class="badge">AI</span>{% else %}<span class="badge muted">Rules</span>{% endif %}</td>
+          <td>{% if it.in_range %}<span class="badge good">In</span>{% else %}<span class="badge muted">Out</span>{% endif %}</td>
+          <td><a class="button ghost small" href="{{ url_for('edit_labels', aid=account.id, url=l.url, next=request.full_path) }}">Correct</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+  <div class="card"><div class="empty-state">No listings match these filters.</div></div>
+{% endif %}
+
+{% if corrections %}
+<section class="card">
+  <div class="section-head"><h2>Recent corrections</h2><span class="meta">what the labeller will learn from</span></div>
+  <ul class="plain">
+    {% for c in corrections %}
+      <li>{{ c.product_name or c.url.rsplit('/', 1)[-1] }}: <span class="meta" style="display:inline">{{ c.field|label }}</span>
+        <s class="was">{{ (c.old_value or '—')|label }}</s> → <strong>{{ c.new_value|label }}</strong>
+        <span class="meta" style="display:inline">· {{ c.corrected_at|ago }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

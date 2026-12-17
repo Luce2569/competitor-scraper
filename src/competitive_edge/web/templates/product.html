@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_macros.html" import stock %}
+{% block title %}{{ p.name or 'Product' }}{% endblock %}
+{% block content %}
+<a class="crumb" href="{{ url_for('products', aid=account.id) }}">← All products</a>
+
+<div class="detail">
+  <div class="detail-img">
+    {% if p.image_url %}<img src="{{ p.image_url }}" alt="{{ p.name }}" referrerpolicy="no-referrer">{% endif %}
+  </div>
+  <div>
+    <span class="eyebrow">{{ source(competitor.name, p.retailer) }}</span>
+    <h1>{{ p.name or p.url }}</h1>
+    <p class="meta" style="margin-top:8px">In range “{{ p.category }}”</p>
+    {% if not p.active %}<p><span class="badge critical"><span class="dot critical"></span>Removed {{ p.removed_at|when }}{% if p.removed_reason == 'page_not_found' %} · page no longer exists{% elif p.removed_reason == 'relabelled' %} · doesn't match the range's labels{% endif %}</span></p>{% endif %}
+
+    <div class="big-price">
+      {% if latest %}
+        {% if latest.sale_price is not none %}
+          <span class="price sale">{{ latest.sale_price|money }}</span> <s class="was">{{ latest.price|money }}</s>
+        {% else %}<span class="price">{{ latest.price|money }}</span>{% endif %}
+        {% if label and label.pack_size > 1 and latest.effective_price %}
+          <span class="per-item">{{ (latest.effective_price / label.pack_size)|money }} per item · {{ label.pack_size }} pack</span>{% endif %}
+      {% else %}<span class="meta">Not scraped yet</span>{% endif %}
+    </div>
+    <div class="cta-row">
+      {{ stock(latest.stock_status if latest else none) }}
+      {% if latest and latest.promo_text %}<span class="badge promo">{{ latest.promo_text }}</span>{% endif %}
+    </div>
+
+    <div class="facts">
+      <div class="fact"><span>Sizes in stock</span><strong>{{ (latest.sizes_in_stock or [])|join(', ') if latest and latest.sizes_in_stock else '—' }}</strong></div>
+      <div class="fact"><span>Colours</span><strong>{{ (p.colours or [])|join(', ') or '—' }}</strong></div>
+      <div class="fact"><span>Materials</span><strong>{{ p.materials or '—' }}</strong></div>
+      {% if p.dimensions %}<div class="fact"><span>Dimensions</span><strong>{{ p.dimensions }}</strong></div>{% endif %}
+      <div class="fact"><span>First seen</span><strong>{{ p.first_seen|when }}</strong></div>
+      <div class="fact"><span>Last updated</span><strong>{{ latest.scraped_at|when if latest else 'never' }}</strong></div>
+    </div>
+    <a class="button" href="{{ p.url }}" target="_blank" rel="noopener noreferrer">View live listing
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+  </div>
+</div>
+
+<section class="card">
+  <div class="section-head">
+    <div><h2>Price history</h2><span class="meta block">Price paid, sale price when on sale. Shaded periods were on sale.</span></div>
+  </div>
+  {% if series|length >= 2 %}
+    <div class="chart" id="price-chart" role="img" aria-label="Price history line chart; every value is listed under 'Every reading'."></div>
+    <script type="application/json" id="price-data">{{ series|tojson }}</script>
+  {% else %}
+    <div class="empty-state">
+      <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8"/></svg>
+      History builds with each daily run. {{ series|length }} reading{{ '' if series|length == 1 else 's' }} so far. The chart appears from the second.
+    </div>
+  {% endif %}
+
+  <h3>Every reading</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>When</th><th class="num">Price</th><th class="num">Sale</th><th>Stock</th><th>Sizes</th><th>Promotion</th><th>Check</th></tr></thead>
+      <tbody>
+      {% for o in observations %}
+        <tr class="{{ 'dim' if o.status != 'ok' }}">
+          <td class="nowrap">{{ o.scraped_at|when }}</td>
+          <td class="num">{{ o.price|money }}</td><td class="num">{{ o.sale_price|money }}</td>
+          <td>{{ stock(o.stock_status) if o.status == 'ok' else '' }}</td>
+          <td class="sizes">{{ (o.sizes_in_stock or [])|join(', ') }}</td>
+          <td>{{ o.promo_text or '' }}</td>
+          <td>{% if o.status == 'ok' %}<span class="badge good"><span class="dot good"></span>OK</span>
+              {% elif o.status == 'flagged' %}<span class="badge warning" title="{{ o.error }}"><span class="dot warning"></span>Held for review</span>
+              {% else %}<span class="badge critical" title="{{ o.error }}"><span class="dot critical"></span>{{ o.error or o.status }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="grid-2">
+  {% if label %}
+  <section class="card">
+    <h2>Standard labels</h2>
+    <div class="label-row">
+      {% for title, value in [('Department', label.department), ('Category', label.category), ('Style', label.style),
+                              ('Pack size', label.pack_size), ('Colour family', label.colour_family), ('Main fibre', label.main_fibre)] %}
+        <div><span>{{ title }}</span><strong>{{ value|label }}</strong></div>
+      {% endfor %}
+    </div>
+    <p class="meta">Labelled by {{ 'Claude (' ~ label.model ~ ')' if label.source == 'llm' else ('keyword rules' if label.source == 'rules' else 'you') }} · {{ label.labelled_at|when }}</p>
+    <a class="button ghost" style="margin-top:12px" href="{{ url_for('edit_labels', aid=account.id, url=p.url, next=request.path) }}">Correct labels</a>
+  </section>
+  {% endif %}
+  <section class="card">
+    <h2>Alerts</h2>
+    {% if alerts %}
+      <ul class="plain" style="margin-top:10px">{% for a in alerts %}<li>{{ a.message }} <span class="meta">· {{ a.triggered_at|when }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="empty" style="margin-top:10px">No alerts for this product yet.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if series|length >= 2 %}<script src="{{ url_for('static', filename='chart.js') }}"></script>{% endif %}
+{% endblock %}

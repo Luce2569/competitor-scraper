@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_macros.html" import price, thumb, product_card %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Last 7 days</span>
+    <h1>What your competitors are doing</h1>
+    <p class="sub">Launches, price moves, promotions and sell-outs across every range you watch.</p>
+  </div>
+</div>
+
+<section class="tiles" aria-label="Summary">
+  <a class="tile hero" href="{{ url_for('products', aid=account.id) }}">
+    <span class="tile-label"><svg viewBox="0 0 24 24"><path d="M8 3h8l1 4H7z"/><path d="M5 7h14l-1.2 12.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/></svg>Products tracked</span>
+    <span class="tile-value">{{ tiles.tracked }}</span>
+    <span class="tile-foot">across {{ last_runs|length }} retailer{{ 's' if last_runs|length != 1 }}</span>
+  </a>
+  <a class="tile" href="{{ url_for('products', aid=account.id, sort='new', dir='desc') }}">
+    <span class="tile-label"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>First seen this week</span>
+    <span class="tile-value">{{ tiles.new }}</span>
+    <span class="tile-foot">{{ 'starting range recorded' if just_started else (launches|length ~ ' launch alert' ~ ('s' if launches|length != 1 else '')) }}</span>
+  </a>
+  <a class="tile" href="{{ url_for('products', aid=account.id, promo=1) }}">
+    <span class="tile-label"><svg viewBox="0 0 24 24"><path d="M20 12 12 20 4 12V4h8z"/><circle cx="8.5" cy="8.5" r="1.2"/></svg>On promotion</span>
+    <span class="tile-value">{{ tiles.promo }}</span>
+    <span class="tile-foot">{{ drops|length }} price drop{{ 's' if drops|length != 1 }} this week</span>
+  </a>
+  <a class="tile" href="{{ url_for('products', aid=account.id, stock='out_of_stock') }}">
+    <span class="tile-label"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>Out of stock</span>
+    <span class="tile-value">{{ tiles.oos }}</span>
+    <span class="tile-foot">{{ removed|length }} dropped from ranges</span>
+  </a>
+</section>
+
+<section class="card">
+  <div class="section-head">
+    <h2>{{ 'New launches' if launches else 'Latest in your ranges' }}</h2>
+    <a class="more" href="{{ url_for('products', aid=account.id, sort='new', dir='desc') }}">View all →</a>
+  </div>
+  {% if launches %}
+    <div class="strip">
+      {% for item in launches[:12] %}{% set r = by_id.get(item.product.id) %}{% if r %}{{ product_card(r, account.id, retailer_names, false) }}{% endif %}{% endfor %}
+    </div>
+  {% else %}
+    <div class="strip">
+      {% for r in latest %}{{ product_card(r, account.id, retailer_names, false) }}{% endfor %}
+    </div>
+    {% if just_started %}<p class="meta" style="margin-top:12px">First run recorded the starting range. New launches are flagged here from the next run on.</p>{% endif %}
+  {% endif %}
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="section-head"><h2>Promotions &amp; price drops</h2><span class="meta">{{ tiles.promo + drops|length }}</span></div>
+    {% if drops or promotions %}
+      <ul class="feed">
+        {% for item in drops %}
+        <li>{{ thumb(item.product.image_url, '') }}
+          <div class="grow"><a class="title" href="{{ url_for('product', aid=account.id, pid=item.product.id) }}">{{ item.product.name }}</a>
+            <span class="meta">{{ item.alert.message }}</span></div>
+          <span class="badge promo">{{ item.alert.triggered_at|ago }}</span></li>
+        {% endfor %}
+        {% for r in promotions %}
+        <li>{{ thumb(r.image_url, '') }}
+          <div class="grow"><a class="title" href="{{ url_for('product', aid=account.id, pid=r.product_id) }}">{{ r.name }}</a>
+            <span class="meta">{{ r.promo_text or 'On sale' }}</span></div>
+          <span class="right">{{ price(r) }}</span></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state"><svg viewBox="0 0 24 24"><path d="M20 12 12 20 4 12V4h8z"/></svg>No promotions or price drops this week.</div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="section-head"><h2>Sold out &amp; dropped</h2><span class="meta">{{ stock_outs|length + removed|length }}</span></div>
+    {% if removed or stock_outs %}
+      <ul class="feed">
+        {% for item in stock_outs %}
+        <li>{{ thumb(item.product.image_url, '') }}
+          <div class="grow"><a class="title" href="{{ url_for('product', aid=account.id, pid=item.product.id) }}">{{ item.product.name }}</a>
+            <span class="meta">Went out of stock</span></div>
+          <span class="badge critical">{{ item.alert.triggered_at|ago }}</span></li>
+        {% endfor %}
+        {% for item in removed %}
+        <li>{{ thumb(item.product.image_url, '') }}
+          <div class="grow"><a class="title" href="{{ url_for('product', aid=account.id, pid=item.product.id) }}">{{ item.product.name }}</a>
+            <span class="meta">{{ item.alert.message }}</span></div>
+          <span class="badge muted">{{ item.alert.triggered_at|ago }}</span></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Nothing sold out or dropped this week.</div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="section-head">
+    <div>
+      <h2>Price ladder · price per item</h2>
+      <span class="meta block">Lowest to highest price per item for each style, dot marks the middle. Multipacks divided by pack size.</span>
+    </div>
+  </div>
+  {% if ladder %}
+    {% set top = ladder|map(attribute='high')|max %}
+    <div class="ladder-scale" aria-hidden="true"><span></span><span class="ends"><span>$0</span><span>{{ top|money }}</span></span><span></span></div>
+    <div class="ladder">
+      {% for l in ladder %}
+      <a class="ladder-row" href="{{ url_for('products', aid=account.id, competitor=l.competitor, category=l.category, style=l.style, sort='unit') }}">
+        <span class="ladder-name">{{ l.style|label }}<span class="meta">{{ l.competitor }} · {{ l.category|label }} · {{ l.count }} product{{ 's' if l.count != 1 }}</span></span>
+        <span class="track" aria-hidden="true">
+          <span class="span" style="left: {{ (l.low / top * 100)|round(1) }}%; width: {{ ((l.high - l.low) / top * 100)|round(1) }}%"></span>
+          <span class="mid" style="left: {{ (l.median / top * 100)|round(1) }}%"></span>
+        </span>
+        <span class="ladder-vals"><span>{{ l.low|money }}</span><strong>{{ l.median|money }}</strong><span>{{ l.high|money }}</span></span>
+      </a>
+      {% endfor %}
+    </div>
+  {% else %}<div class="empty-state">Appears once products have prices and labels.</div>{% endif %}
+</section>
+{% endblock %}

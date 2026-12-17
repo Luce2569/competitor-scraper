@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "_macros.html" import price, stock, thumb, product_card %}
+{% block title %}Products{% endblock %}
+{% set view = 'table' if args.get('view') == 'table' else 'grid' %}
+{% macro with_args(endpoint) -%}
+  {%- set params = args.to_dict() -%}{%- set _ = params.update(kwargs) -%}
+  {{- url_for(endpoint, aid=account.id, **params) -}}
+{%- endmacro %}
+{% macro sort_link(key, text) -%}
+  {%- set active = args.get('sort', 'name') == key -%}
+  {%- set new_dir = 'asc' if active and args.get('dir') == 'desc' else ('desc' if active else 'asc') -%}
+  <a class="sort {{ 'active' if active }}" href="{{ with_args('products', sort=key, dir=new_dir) }}">{{ text }}
+    {%- if active %} <span aria-hidden="true">{{ '↓' if args.get('dir') == 'desc' else '↑' }}</span>{% endif %}</a>
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{{ 'Removed products' if args.get('show') == 'removed' else 'All tracked products' }}</span>
+    <h1>Products</h1>
+  </div>
+  <div class="cta-row">
+    <a class="button" href="{{ with_args('download', fmt='xlsx') }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Export to Excel</a>
+    <a class="button ghost" href="{{ with_args('download', fmt='csv') }}">CSV</a>
+  </div>
+</div>
+
+<form class="toolbar" method="get">
+  <input type="hidden" name="view" value="{{ view }}">
+  <label class="field"><span class="sr-only">Search</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input class="input" type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search name, colour, material"></label>
+  {% for key, title in [('competitor', 'Competitor'), ('range', 'Range'), ('department', 'Department'), ('category', 'Category'), ('style', 'Style')] %}
+    {% if options[key]|length > 1 or args.get(key) %}
+    <label><span class="sr-only">{{ title }}</span>
+      <select class="select" name="{{ key }}" onchange="this.form.submit()">
+        <option value="">All {{ title|lower }}s</option>
+        {% for o in options[key] %}<option value="{{ o }}" {% if args.get(key) == o %}selected{% endif %}>{{ o|label|capitalize }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+  {% endfor %}
+  <label><span class="sr-only">Stock</span>
+    <select class="select" name="stock" onchange="this.form.submit()">
+      <option value="">Any stock</option>
+      {% for v, t in [('in_stock', 'In stock'), ('limited', 'Some sizes out'), ('out_of_stock', 'Out of stock')] %}
+        <option value="{{ v }}" {% if args.get('stock') == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select></label>
+  <label class="toggle-pill"><input type="checkbox" name="promo" value="1" {% if args.get('promo') %}checked{% endif %} onchange="this.form.submit()">On sale</label>
+  <label class="toggle-pill"><input type="checkbox" name="show" value="removed" {% if args.get('show') == 'removed' %}checked{% endif %} onchange="this.form.submit()">Removed</label>
+  <label><span class="sr-only">Sort</span>
+    <select class="select" name="sort" onchange="this.form.submit()">
+      {% for v, t in [('name', 'Name'), ('unit', 'Price per item'), ('price', 'Price'), ('pack', 'Pack size'), ('new', 'First seen')] %}
+        <option value="{{ v }}" {% if args.get('sort', 'name') == v %}selected{% endif %}>Sort: {{ t }}</option>{% endfor %}
+    </select></label>
+  <input type="hidden" name="dir" value="{{ args.get('dir', 'asc') }}">
+  {% if args.get('q') or args.get('competitor') or args.get('range') or args.get('department') or args.get('category') or args.get('style') or args.get('stock') or args.get('promo') or args.get('show') %}
+    <a class="clear" href="{{ url_for('products', aid=account.id, view=view) }}">Clear filters</a>
+  {% endif %}
+  <span class="spacer"></span>
+  <nav class="segmented" aria-label="View">
+    <a href="{{ with_args('products', view='grid') }}" {% if view == 'grid' %}aria-current="true"{% endif %}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>Grid</a>
+    <a href="{{ with_args('products', view='table') }}" {% if view == 'table' %}aria-current="true"{% endif %}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Table</a>
+  </nav>
+</form>
+<p class="result-count">{{ rows|length }} of {{ total }} products</p>
+
+{% if not rows %}
+  <div class="card"><div class="empty-state">No products match these filters. <a class="more" style="margin:0" href="{{ url_for('products', aid=account.id, view=view) }}">Clear filters</a></div></div>
+{% elif view == 'grid' %}
+  <div class="card-grid">
+    {% for r in rows %}{{ product_card(r, account.id, retailer_names) }}{% endfor %}
+  </div>
+{% else %}
+  <div class="card">
+  <div class="table-wrap">
+  <table class="data">
+    <thead>
+      <tr>
+        <th><span class="sr-only">Image</span></th>
+        <th>{{ sort_link('name', 'Product') }}</th>
+        <th>Style</th>
+        <th class="num">{{ sort_link('pack', 'Pack') }}</th>
+        <th class="num">{{ sort_link('price', 'Price') }}</th>
+        <th class="num">{{ sort_link('unit', 'Per item') }}</th>
+        <th>Stock</th>
+        <th>Sizes in stock</th>
+        <th>Colour</th>
+        <th>Fibre</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ thumb(r.image_url, '') }}</td>
+        <td class="name-col">
+          <a href="{{ url_for('product', aid=account.id, pid=r.product_id) }}">{{ r.name or r.url }}</a>
+          <span class="meta block">{{ source(r.competitor, r.retailer) }}</span>
+          {% if r.promo_text %}<span class="badge promo" style="margin-top:4px">{{ r.promo_text }}</span>{% endif %}
+          {% if r.status == 'failing' %}<span class="badge serious">Not updating</span>{% endif %}
+        </td>
+        <td>{% if r.style %}<span class="chip">{{ r.style|label }}</span>{% endif %}</td>
+        <td class="num">{{ r.pack_size or '' }}</td>
+        <td class="num">{{ price(r) }}</td>
+        <td class="num strong">{{ r.unit_price|money }}</td>
+        <td>{{ stock(r.stock_status) }}</td>
+        <td class="sizes">{{ r.sizes_in_stock or '' }}</td>
+        <td>{{ r.colours or '' }}</td>
+        <td>{{ r.main_fibre|label|capitalize if r.main_fibre and r.main_fibre != 'unknown' else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  </div>
+{% endif %}
+{% endblock %}

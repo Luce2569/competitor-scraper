@@ -1,0 +1,64 @@
+{% macro stock(status) -%}
+  {%- if status == 'in_stock' -%}<span class="badge good"><span class="dot good"></span>In stock</span>
+  {%- elif status == 'limited' -%}<span class="badge warning"><span class="dot warning"></span>Some sizes out</span>
+  {%- elif status == 'out_of_stock' -%}<span class="badge critical"><span class="dot critical"></span>Out of stock</span>
+  {%- elif status -%}<span class="badge muted">{{ status|label }}</span>
+  {%- else -%}<span class="badge muted">Not checked yet</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro stock_tag(status) -%}
+  {%- if status == 'out_of_stock' -%}<span class="glass-tag"><span class="dot critical"></span>Sold out</span>
+  {%- elif status == 'limited' -%}<span class="glass-tag"><span class="dot warning"></span>Low sizes</span>
+  {%- elif status == 'in_stock' -%}<span class="glass-tag"><span class="dot good"></span>In stock</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro run_status(status) -%}
+  {%- if status == 'ok' -%}<span class="badge good"><span class="dot good"></span>OK</span>
+  {%- elif status == 'degraded' -%}<span class="badge serious"><span class="dot critical"></span>Degraded</span>
+  {%- elif status == 'blocked' -%}<span class="badge critical"><span class="dot critical"></span>Blocked</span>
+  {%- elif status == 'running' -%}<span class="badge muted"><span class="dot muted"></span>Running</span>
+  {%- else -%}<span class="badge critical"><span class="dot critical"></span>{{ status|label }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro price(row) -%}
+  {%- if row.sale_price is not none -%}
+    <span class="price sale">{{ row.sale_price|money }}</span> <s class="was">{{ row.price|money }}</s>
+  {%- else -%}
+    <span class="price">{{ row.price|money }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro thumb(url, alt) -%}
+  {%- if url -%}<img class="thumb" src="{{ url }}" alt="{{ alt }}" loading="lazy" referrerpolicy="no-referrer">
+  {%- else -%}<span class="thumb none" aria-hidden="true"></span>{%- endif -%}
+{%- endmacro %}
+
+{# An image-led product card. r is an export.ProductRow. #}
+{% macro product_card(r, aid, retailer_names, show_chips=true) -%}
+<a class="p-card" href="{{ url_for('product', aid=aid, pid=r.product_id) }}">
+  <div class="p-img">
+    {% if r.image_url %}<img src="{{ r.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}<span class="noimg">No image</span>{% endif %}
+    <div class="p-tags">
+      <span>{% if r.sale_price is not none or r.promo_text %}<span class="glass-tag promo">Sale</span>{% endif %}</span>
+      {{ stock_tag(r.stock_status) }}
+    </div>
+  </div>
+  <div class="p-body">
+    <span class="p-brand">{{ source(r.competitor, r.retailer) }}</span>
+    <span class="p-name">{{ r.name or r.url }}</span>
+    <div class="p-price">
+      {{ price(r) }}
+      {% if r.unit_price is not none and r.pack_size and r.pack_size > 1 %}<span class="per">{{ r.unit_price|money }} ea</span>{% endif %}
+    </div>
+    {% if show_chips and r.std_category %}
+    <div class="p-chips">
+      <span class="chip">{{ r.style|label }}</span>
+      {% if r.pack_size and r.pack_size > 1 %}<span class="chip">{{ r.pack_size }} pack</span>{% endif %}
+      {% if r.main_fibre and r.main_fibre != 'unknown' %}<span class="chip">{{ r.main_fibre|label }}</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</a>
+{%- endmacro %}

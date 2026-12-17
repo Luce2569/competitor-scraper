@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_macros.html" import run_status %}
+{% block title %}Data health{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Pilot gate · 95% success for 7 days</span>
+    <h1>Data health</h1>
+    <p class="sub">Every scrape run, products that failed to update, and what's being watched.</p>
+  </div>
+</div>
+
+{% set ok_runs = runs|selectattr('status', 'equalto', 'ok')|list %}
+<section class="tiles" aria-label="Run summary">
+  <div class="tile hero">
+    <span class="tile-label">Latest success rate</span>
+    <span class="tile-value">{{ '%.0f%%'|format(runs[0].success_rate * 100) if runs and runs[0].success_rate is not none else '—' }}</span>
+    <span class="tile-foot">{{ retailer_names.get(runs[0].retailer, runs[0].retailer) if runs }} · {{ runs[0].started_at|when if runs }}</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">Runs recorded</span>
+    <span class="tile-value">{{ runs|length }}</span>
+    <span class="tile-foot">{{ ok_runs|length }} healthy</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">Failing to update</span>
+    <span class="tile-value">{{ failing|length }}</span>
+    <span class="tile-foot">products on their last run</span>
+  </div>
+  <div class="tile">
+    <span class="tile-label">Removed</span>
+    <span class="tile-value">{{ removed.values()|sum }}</span>
+    <span class="tile-foot">{{ removed.get('page_not_found', 0) }} pages gone</span>
+  </div>
+</section>
+
+<section class="card">
+  <div class="section-head"><h2>Scrape runs</h2><span class="meta">most recent first</span></div>
+  {% if runs %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Started</th><th>Retailer</th><th>Result</th><th class="num">Success</th><th class="num">OK</th>
+        <th class="num">Failed</th><th class="num">Held</th><th class="num">Added</th><th class="num">Removed</th>
+        <th class="num">Pages</th><th class="num">Took</th><th>Notes</th></tr></thead>
+      <tbody>
+      {% for r in runs %}
+        <tr>
+          <td class="nowrap">{{ r.started_at|when }}</td>
+          <td>{{ retailer_names.get(r.retailer, r.retailer) }}</td>
+          <td>{{ run_status(r.status) }}</td>
+          <td class="num strong">{{ '%.0f%%'|format(r.success_rate * 100) if r.success_rate is not none else '' }}</td>
+          <td class="num">{{ r.listings_ok }}</td><td class="num">{{ r.listings_failed }}</td><td class="num">{{ r.listings_flagged }}</td>
+          <td class="num">{{ r.products_added }}</td><td class="num">{{ r.products_removed }}</td><td class="num">{{ r.pages_fetched }}</td>
+          <td class="num nowrap">{% if r.finished_at %}{{ ((r.finished_at - r.started_at).total_seconds() / 60)|round(1) }} min{% endif %}</td>
+          <td class="notes">{{ r.notes or '' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty-state">No runs yet. Run <code>ce run</code>.</div>{% endif %}
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="section-head"><h2>Failing to update</h2></div>
+    {% if failing %}
+      <ul class="plain">
+        {% for p in failing %}
+          <li><a href="{{ url_for('product', aid=account.id, pid=p.id) }}">{{ p.name or p.url }}</a>
+            <span class="meta">· failed {{ p.consecutive_failures }} run{{ 's' if p.consecutive_failures != 1 }}{% if p.needs_review %} · needs review{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Every tracked product updated on its last run.</div>
+    {% endif %}
+    {% if removed %}
+      <h3>Removed products</h3>
+      <ul class="plain">
+        {% for reason, n in removed.items() %}
+          <li>{{ n }} · {{ {'page_not_found': 'page no longer exists', 'left_range': 'left the range', 'relabelled': "didn't match the range's labels"}.get(reason, reason) }}</li>
+        {% endfor %}
+      </ul>
+      <a class="more" href="{{ url_for('products', aid=account.id, show='removed') }}">See removed products →</a>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="section-head"><h2>What's being watched</h2></div>
+    <ul class="plain">
+      {% for rng, comp in ranges %}
+        <li><strong>{{ comp }}</strong> · {{ rng.name }} at {{ retailer_names.get(rng.retailer, rng.retailer) }}
+          <span class="meta block">{{ 'Whole store via sitemap' if rng.kind == 'sitemap' else 'Category page' }}{% if rng.label_filter %} · {% for k, v in rng.label_filter.items() %}{{ k }}: {{ v if v is string else v|join('/') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    <h3>Labels</h3>
+    <p style="margin:0">{% for source, n in labels_by_source.items() %}<span class="chip" style="text-transform:none">{{ n }} by {{ {'llm': 'Claude', 'rules': 'keyword rules', 'manual': 'hand'}.get(source, source) }}</span> {% endfor %}</p>
+    {% if labels_by_source.get('rules') %}<p class="meta">Set ANTHROPIC_API_KEY and these are relabelled by Claude on the next run.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

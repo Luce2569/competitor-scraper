@@ -1,0 +1,58 @@
+# Bonds. Single brand's own store (headless Magento with a Next.js front end).
+key: bonds
+name: Bonds
+domains: [bonds.com.au]
+
+# Enabled for the pilot on 2026-12-17 after Luce's terms review (see notes).
+enabled: true
+legal_review:
+  terms_of_use: ok           # pending | ok | forbids_scraping
+  robots_txt: ok             # pending | ok | disallowed
+  reviewed_on: 2026-12-17
+  reviewed_by: Luce
+  notes: >
+    robots.txt (checked 2026-12-17): product and category pages allowed for all
+    crawlers, no Crawl-delay. Disallows any URL with a query string (/*?*),
+    which rules out ?p=2 pagination, plus search, checkout and account pages.
+    A product sitemap (2,082 products) is offered at /sitemap/product-sitemap.xml.
+    Terms (bonds.com.au/terms-and-conditions, read 2026-12-17): no clause
+    mentions robots, scraping or automated access. Clause 20.2 says that apart
+    from viewing in a browser, searching for products to buy, or uses the
+    Copyright Act 1968 permits, nothing on the site may be "copied, reproduced,
+    adapted, uploaded to a third party ... linked to, framed" etc. Main exposure:
+    product photographs (we store only the image URL, no copies).
+    Decision (Luce, 2026-12-17): proceed with the pilot, storing image links only,
+    never copies of images. No legal advice obtained yet.
+
+rate_limit_seconds: 5
+schedule_cron: "0 1 * * *"   # Australia/Sydney
+requires_javascript: false
+
+# Category pages publish a schema.org ItemList (first 24 products, with the
+# range's total in numberOfItems), so discovery uses that. Ranges over 24
+# products are only partly visible; pick sub-categories under 24 where possible
+# (e.g. womens/socks-hosiery/business.html: 18), or see README "Large ranges".
+# Product URLs: /<slug>-<style code>-<colour code>.html; this pattern is only a
+# fallback for pages without an ItemList.
+product_url_pattern: "^/[a-z0-9-]+-[a-z0-9]{2,7}-[a-z0-9]{3,4}\\.html$"
+category_next_page: null
+category_max_pages: 1
+# Offered to crawlers in robots.txt; lists every product, so labelled ranges
+# (ce watch-labelled) see whole ranges despite the 24-per-page cap.
+product_sitemap_url: https://www.bonds.com.au/sitemap/product-sitemap.xml
+
+# Product pages show only the current price without JavaScript (no "was" price
+# in the HTML), so products listed in the sale sections are marked as on promotion.
+sale_category_urls:
+  - https://www.bonds.com.au/sale/womens/socks.html
+  - https://www.bonds.com.au/sale/mens/socks.html
+  - https://www.bonds.com.au/sale/kids/socks.html
+  - https://www.bonds.com.au/sale/baby/socks-accessories.html
+
+# JSON-LD supplies name, price, stock, colour, material and images.
+# Size buttons carry aria-disabled="true" when that size is sold out.
+selectors:
+  sizes_in_stock:
+    # First span only: some buttons add a second line naming the size system ("WOMENS").
+    css: '#size-options button[aria-disabled="false"] > span:first-child'
+    multiple: true

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en-AU" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competitive Edge</title>
+  <script>(function () { var t = localStorage.getItem("ce-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+  <main class="empty-page">
+    <span class="eyebrow">Competitive Edge</span>
+    <h1>No accounts yet</h1>
+    <p class="sub">Create one, start watching a range, then run the scraper:</p>
+    <pre>ce account create "Acme" --admin you@example.com
+ce watch-labelled --account Acme --competitor Bonds --retailer bonds \
+   --name "Women's socks" --department womens --category socks
+ce run bonds</pre>
+  </main>
+</body>
+</html>

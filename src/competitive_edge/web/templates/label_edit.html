@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Correct labels{% endblock %}
+{% set current = form if form else {} %}
+{% macro val(field) -%}{{ current.get(field) or (label[field] if label else '') }}{%- endmacro %}
+{% block content %}
+<a class="crumb" href="{{ back }}">← Back</a>
+
+<div class="detail edit-detail">
+  <div class="detail-img">
+    {% if product and product.image_url %}<img src="{{ product.image_url }}" alt="{{ name }}" referrerpolicy="no-referrer">{% endif %}
+  </div>
+  <div>
+    <span class="eyebrow">Correct labels</span>
+    <h1>{{ name|capitalize if not product else name }}</h1>
+    <p class="meta" style="margin-top:8px">
+      <a href="{{ url }}" target="_blank" rel="noopener noreferrer">View live listing ↗</a>
+      {% if label %} · currently labelled by {{ {'manual': 'you', 'llm': 'AI', 'rules': 'keyword rules'}.get(label.source, label.source) }}{% endif %}
+      {% if label and label.hint %} · listed under “{{ label.hint }}”{% endif %}
+    </p>
+
+    {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+    <form method="post" class="label-form">
+      <input type="hidden" name="url" value="{{ url }}">
+      <input type="hidden" name="next" value="{{ back }}">
+      <div class="form-grid">
+        <label><span>Department</span>
+          <select class="select" name="department">
+            {% for d in departments %}<option value="{{ d }}" {% if val('department') == d %}selected{% endif %}>{{ d|label|capitalize }}</option>{% endfor %}
+          </select></label>
+        <label><span>Category</span>
+          <select class="select" name="category" id="category">
+            {% for c in categories %}<option value="{{ c }}" {% if val('category') == c %}selected{% endif %}>{{ c|label|capitalize }}</option>{% endfor %}
+          </select></label>
+        <label><span>Style</span>
+          <select class="select" name="style" id="style">
+            {% for c, styles in categories.items() %}
+              <optgroup label="{{ c|label|capitalize }}" data-category="{{ c }}">
+                {% for st in styles %}<option value="{{ st }}" {% if val('category') == c and val('style') == st %}selected{% endif %}>{{ st|label|capitalize }}</option>{% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select></label>
+        <label><span>Pack size</span>
+          <input class="input plain-input" type="number" name="pack_size" min="1" max="50" value="{{ val('pack_size') or 1 }}"></label>
+        <label><span>Colour family</span>
+          <select class="select" name="colour_family">
+            {% for c in colours %}<option value="{{ c }}" {% if val('colour_family') == c %}selected{% endif %}>{{ c|label|capitalize }}</option>{% endfor %}
+          </select></label>
+        <label><span>Main fibre</span>
+          <select class="select" name="main_fibre">
+            {% for f in fibres %}<option value="{{ f }}" {% if val('main_fibre') == f %}selected{% endif %}>{{ f|label|capitalize }}</option>{% endfor %}
+          </select></label>
+      </div>
+      {% if siblings %}
+      <label class="toggle-pill wide"><input type="checkbox" name="siblings" value="1" checked>
+        Also apply to the {{ siblings|length }} other colourway{{ 's' if siblings|length != 1 }} of this product</label>
+      {% endif %}
+      <div class="cta-row" style="margin-top:18px">
+        <button class="button" type="submit">Save labels</button>
+        <a class="button ghost" href="{{ back }}">Cancel</a>
+      </div>
+      <p class="meta" style="margin-top:14px">Saved labels are never overwritten by the labeller. If the product no longer fits a range's labels it leaves that range quietly. A product that now fits joins on the next run.</p>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Show only the styles that belong to the chosen category.
+  (function () {
+    const cat = document.getElementById("category"), style = document.getElementById("style");
+    function sync() {
+      let firstVisible = null, selectedVisible = false;
+      for (const group of style.querySelectorAll("optgroup")) {
+        const on = group.dataset.category === cat.value;
+        group.hidden = !on;
+        for (const opt of group.querySelectorAll("option")) {
+          opt.disabled = !on;
+          if (on && !firstVisible) firstVisible = opt;
+          if (on && opt.selected) selectedVisible = true;
+        }
+      }
+      if (!selectedVisible && firstVisible) firstVisible.selected = true;
+    }
+    cat.addEventListener("change", sync);
+    sync();
+  })();
+</script>
+{% endblock %}

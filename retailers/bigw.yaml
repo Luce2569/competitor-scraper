@@ -1,0 +1,23 @@
+# Big W. Mass retailer: many brands plus private labels.
+key: bigw
+name: Big W
+domains: [bigw.com.au]
+
+# Stays false until the legal review below is complete (PRD: discovery week).
+enabled: false
+legal_review:
+  terms_of_use: pending      # pending | ok | forbids_scraping
+  robots_txt: pending        # pending | ok | disallowed
+  reviewed_on: null
+  reviewed_by: null
+  notes: ""
+
+rate_limit_seconds: 5
+schedule_cron: "0 1 * * *"   # Australia/Sydney
+requires_javascript: false
+# To verify in discovery: assumed product URLs look like /product/<slug>/p/<id>
+product_url_pattern: "/product/[^?#]+/p/[^/?#]+"
+category_next_page: null
+category_max_pages: 20
+
+selectors: {}
