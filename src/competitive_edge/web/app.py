@@ -291,7 +291,8 @@ def create_app(engine: Engine, retailers_dir: str | None = None) -> Flask:
                     continue
                 if request.args.get("status") == "in" and not in_range:
                     continue
-                if request.args.get("status") == "out" and in_range:
+                gone = bool(p and p.removed_reason == "page_not_found")
+                if request.args.get("status") == "out" and (in_range or gone):
                     continue
                 items.append({"label": row, "name": name, "product": p, "in_range": in_range})
             shown = items[:300]

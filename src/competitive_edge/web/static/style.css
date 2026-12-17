@@ -234,7 +234,7 @@ h3 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 22px 0 10p
 .feed .title:hover { color: var(--accent); }
 .feed .right { text-align: right; white-space: nowrap; }
 .thumb { width: 46px; height: 46px; border-radius: 11px; object-fit: cover; background: var(--img-bg); flex: none; display: block; }
-.thumb.none { display: inline-block; }
+.thumb.none { display: inline-block; background: var(--inset); }
 .plain { margin: 0; padding: 0; list-style: none; }
 .plain li { padding: 8px 0; border-top: 1px solid var(--border); }
 .plain li:first-child { border-top: 0; }
