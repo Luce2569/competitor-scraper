@@ -1,15 +1,17 @@
 """Local dashboard (PRD: "Dashboard and alerts requirements").
 
-Screens: Overview, Products, Product detail, Data health. Reads the same
-database as the scraper. There is no sign-in yet, so it listens on 127.0.0.1
-only; sign-in comes before it is ever hosted.
+Screens: Overview, Products, Product detail, Labels, Data health, Team.
+Every page needs a sign-in, and a user only ever sees their own company's
+pages (another company's address returns 404). Every form carries a CSRF token.
 
     ce --db sqlite:///pilot.db web      # then open http://127.0.0.1:8050
 """
 
 from __future__ import annotations
 
+import hmac
 import io
+import secrets
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -17,15 +19,16 @@ from decimal import Decimal
 
 import os
 
-from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
-from .. import export
+from .. import auth, export
 from ..corrections import CorrectionError, correct_labels, recent_corrections, sibling_urls
 from ..models import (
     Account,
     Alert,
+    User,
     Competitor,
     ListingLabel,
     Observation,
@@ -54,10 +57,84 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt
 
 
-def create_app(engine: Engine, retailers_dir: str | None = None) -> Flask:
+PUBLIC_ENDPOINTS = {"login", "invite", "signup", "static"}
+
+
+def create_app(
+    engine: Engine, retailers_dir: str | None = None, secret_key: str | None = None,
+    allow_signup: bool | None = None, secure_cookies: bool | None = None,
+) -> Flask:
     app = Flask(__name__)
-    app.secret_key = os.urandom(24)  # only for one-off "saved" messages; local use
+    key = secret_key or os.environ.get("CE_SECRET_KEY")
+    if not key:
+        raise RuntimeError("Set CE_SECRET_KEY (a long random string) so sign-ins survive restarts.")
+    app.secret_key = key
+    if secure_cookies is None:
+        secure_cookies = os.environ.get("CE_SECURE_COOKIES") == "1"
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=secure_cookies,  # turn on when served over HTTPS
+        PERMANENT_SESSION_LIFETIME=timedelta(days=14),
+    )
+    if allow_signup is None:
+        allow_signup = os.environ.get("CE_ALLOW_SIGNUP") == "1"
+    throttle = auth.LoginThrottle()
     retailer_names = {k: r.name for k, r in load_retailers(retailers_dir).items()}
+
+    # -- sign-in, account isolation, CSRF ------------------------------------------------
+
+    def csrf_token() -> str:
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        return session["csrf"]
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.before_request
+    def guard():
+        if request.method == "POST":
+            sent = request.form.get("csrf", "")
+            if not sent or not hmac.compare_digest(sent, session.get("csrf", "")):
+                abort(400, "This form expired. Go back, reload the page and try again.")
+        g.user = None
+        uid = session.get("uid")
+        if uid is not None:
+            with session_scope(engine) as s:
+                g.user = s.get(User, uid)
+                if g.user is not None and not g.user.password_hash:
+                    g.user = None
+        if request.endpoint in PUBLIC_ENDPOINTS:
+            return None
+        if g.user is None:
+            session.pop("uid", None)
+            return redirect(url_for("login", next=request.full_path if request.query_string else request.path))
+        aid = (request.view_args or {}).get("aid")
+        if aid is not None and aid != g.user.account_id:
+            abort(404)  # another company's pages don't exist for you
+        return None
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
+    def safe_next(target: str | None, fallback: str) -> str:
+        if target and target.startswith("/") and not target.startswith("//"):
+            return target
+        return fallback
+
+    def start_session(user: User) -> None:
+        session.clear()
+        session.permanent = True
+        session["uid"] = user.id
+        csrf_token()
+
+    def require_admin() -> None:
+        if g.user is None or g.user.role != "admin":
+            abort(403)
 
     # -- template helpers -----------------------------------------------------------
 
@@ -96,7 +173,8 @@ def create_app(engine: Engine, retailers_dir: str | None = None) -> Flask:
 
     @app.context_processor
     def inject():
-        return {"retailer_names": retailer_names, "now": datetime.now(timezone.utc)}
+        return {"retailer_names": retailer_names, "now": datetime.now(timezone.utc),
+                "user": getattr(g, "user", None), "allow_signup": allow_signup}
 
     def account_or_404(session, aid: int) -> Account:
         account = session.get(Account, aid)
@@ -107,7 +185,7 @@ def create_app(engine: Engine, retailers_dir: str | None = None) -> Flask:
     def common(session, account: Account) -> dict:
         return {
             "account": account,
-            "accounts": session.scalars(select(Account).order_by(Account.company_name)).all(),
+            "accounts": [account],
             "sync": session.scalar(select(ScrapeRun).order_by(ScrapeRun.started_at.desc()).limit(1)),
         }
 
@@ -133,11 +211,101 @@ def create_app(engine: Engine, retailers_dir: str | None = None) -> Flask:
 
     @app.get("/")
     def index():
+        return redirect(url_for("overview", aid=g.user.account_id))
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        error = None
+        email = (request.form.get("email") or "").strip().lower()
+        if request.method == "POST":
+            keys = (f"email:{email}", f"ip:{request.remote_addr}")
+            if throttle.blocked(*keys):
+                error = "Too many attempts. Wait 15 minutes and try again."
+            else:
+                with session_scope(engine) as s:
+                    user = auth.authenticate(s, email, request.form.get("password", ""))
+                    if user is not None:
+                        throttle.clear(*keys)
+                        start_session(user)
+                        return redirect(safe_next(request.args.get("next"), url_for("overview", aid=user.account_id)))
+                throttle.fail(*keys)
+                error = "That email and password don't match."
+        return render_template("auth.html", mode="login", error=error, email=email)
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/invite/<token>", methods=["GET", "POST"])
+    def invite(token: str):
         with session_scope(engine) as s:
-            first = s.scalar(select(Account).order_by(Account.id))
-        if first is None:
-            return render_template("empty.html")
-        return redirect(url_for("overview", aid=first.id))
+            user = auth.user_for_invite(s, token)
+            if user is None:
+                return render_template("auth.html", mode="invite_invalid"), 404
+            company = s.get(Account, user.account_id).company_name
+            error = None
+            if request.method == "POST":
+                try:
+                    user = auth.accept_invite(s, token, request.form.get("password", ""), request.form.get("name"))
+                except auth.AuthError as exc:
+                    error = str(exc)
+                else:
+                    s.flush()
+                    start_session(user)
+                    return redirect(url_for("overview", aid=user.account_id))
+            return render_template("auth.html", mode="invite", error=error, email=user.email, company=company)
+
+    @app.route("/signup", methods=["GET", "POST"])
+    def signup():
+        if not allow_signup:
+            abort(404)
+        error = None
+        if request.method == "POST":
+            try:
+                with session_scope(engine) as s:
+                    user = auth.sign_up(s, request.form.get("company", ""), request.form.get("email", ""),
+                                        request.form.get("password", ""), request.form.get("name"))
+                    s.flush()
+                    start_session(user)
+                    return redirect(url_for("overview", aid=user.account_id))
+            except auth.AuthError as exc:
+                error = str(exc)
+        return render_template("auth.html", mode="signup", error=error, form=request.form)
+
+    @app.get("/a/<int:aid>/team")
+    def team(aid: int):
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            members = s.scalars(select(User).where(User.account_id == aid).order_by(User.created_at)).all()
+            return render_template("team.html", **common(s, account), members=members,
+                                   invite_link=session.pop("invite_link", None))
+
+    @app.post("/a/<int:aid>/team/invite")
+    def team_invite(aid: int):
+        require_admin()
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            try:
+                user, token = auth.create_invite(s, account, request.form.get("email", ""), request.form.get("role", "member"))
+            except auth.AuthError as exc:
+                flash(str(exc), "error")
+            else:
+                # Shown once: only a hash is stored. (Emailing it arrives with the digest work.)
+                session["invite_link"] = {"email": user.email, "url": url_for("invite", token=token, _external=True)}
+        return redirect(url_for("team", aid=aid))
+
+    @app.post("/a/<int:aid>/team/<int:uid>/remove")
+    def team_remove(aid: int, uid: int):
+        require_admin()
+        with session_scope(engine) as s:
+            try:
+                auth.remove_user(s, s.get(User, g.user.id), uid)
+            except auth.AuthError as exc:
+                flash(str(exc), "error")
+            else:
+                flash("Removed.")
+        return redirect(url_for("team", aid=aid))
 
     @app.get("/a/<int:aid>/")
     def overview(aid: int):

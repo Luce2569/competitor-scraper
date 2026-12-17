@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-AU" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ {'login': 'Sign in', 'invite': 'Join your team', 'signup': 'Create your account'}.get(mode, 'Invite') }} · Competitive Edge</title>
+  <script>(function () { var t = localStorage.getItem("ce-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-body">
+  <div class="glow" aria-hidden="true"></div>
+  <main class="auth-card">
+    <div class="brand auth-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 18 L10 6 L14 13 L16.5 9 L20 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="brand-name">Competitive Edge</span>
+    </div>
+
+    {% if mode == 'invite_invalid' %}
+      <h1>Link expired</h1>
+      <p class="sub">This invite link has expired or was already used. Ask your company's admin for a new one.</p>
+      <p><a class="more" href="{{ url_for('login') }}">Go to sign in →</a></p>
+    {% else %}
+      {% if mode == 'login' %}
+        <h1>Welcome back</h1>
+        <p class="sub">See what your competitors launched, changed and discounted.</p>
+      {% elif mode == 'invite' %}
+        <h1>Join {{ company }}</h1>
+        <p class="sub">Choose a password to finish setting up {{ email }}.</p>
+      {% else %}
+        <h1>Create your account</h1>
+        <p class="sub">Start tracking your competitors' ranges.</p>
+      {% endif %}
+
+      {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+      <form method="post" class="auth-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        {% if mode == 'signup' %}
+          <label><span>Company</span><input class="input plain-input" name="company" required autocomplete="organization" value="{{ form.get('company', '') }}"></label>
+        {% endif %}
+        {% if mode in ('signup', 'invite') %}
+          <label><span>Your name</span><input class="input plain-input" name="name" autocomplete="name" value="{{ form.get('name', '') if form else '' }}"></label>
+        {% endif %}
+        {% if mode in ('login', 'signup') %}
+          <label><span>Email</span><input class="input plain-input" type="email" name="email" required autocomplete="email" value="{{ email or (form.get('email', '') if form else '') }}"></label>
+        {% endif %}
+        <label><span>Password</span>
+          <input class="input plain-input" type="password" name="password" required
+                 autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}"
+                 {% if mode != 'login' %}minlength="10"{% endif %}></label>
+        {% if mode != 'login' %}<p class="meta">At least 10 characters, with a number, symbol or capital letter.</p>{% endif %}
+        <button class="button full" type="submit">{{ {'login': 'Sign in', 'invite': 'Join team', 'signup': 'Create account'}[mode] }}</button>
+      </form>
+
+      {% if mode == 'login' and allow_signup %}
+        <p class="meta center">New here? <a class="more" style="margin:0" href="{{ url_for('signup') }}">Create an account</a></p>
+      {% elif mode == 'signup' %}
+        <p class="meta center">Already have an account? <a class="more" style="margin:0" href="{{ url_for('login') }}">Sign in</a></p>
+      {% endif %}
+    {% endif %}
+  </main>
+</body>
+</html>

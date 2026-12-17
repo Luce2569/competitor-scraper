@@ -48,17 +48,33 @@ def cmd_init_db(args, engine, retailers):
     print(f"Database ready: {engine.url}")
 
 
+def _invite_url(args, token: str) -> str:
+    return f"{args.base_url.rstrip('/')}/invite/{token}"
+
+
 def cmd_account(args, engine, retailers):
+    from . import auth
+
     with session_scope(engine) as s:
-        if args.action == "create":
-            if not args.admin:
-                raise tracking.TrackingError("--admin EMAIL is required")
-            acc = tracking.create_account(s, args.name, args.admin)
-            print(f"Created account {acc.company_name!r} with admin {args.admin}")
-        else:
-            acc = tracking.get_account(s, args.name)
-            tracking.invite_user(s, acc, args.email, args.role)
-            print(f"Added {args.email} to {acc.company_name!r} as {args.role}")
+        try:
+            if args.action == "create":
+                if not args.admin:
+                    raise tracking.TrackingError("--admin EMAIL is required")
+                acc = tracking.create_account(s, args.name, args.admin)
+                s.flush()
+                _, token = auth.create_invite(s, acc, args.admin, role="admin")
+                print(f"Created account {acc.company_name!r}.")
+                email, role = args.admin, "admin"
+            else:
+                if not args.email:
+                    raise tracking.TrackingError("give the teammate's email")
+                acc = tracking.get_account(s, args.name)
+                _, token = auth.create_invite(s, acc, args.email, args.role)
+                email, role = args.email, args.role
+        except auth.AuthError as exc:
+            raise tracking.TrackingError(str(exc)) from exc
+    print(f"Invite link for {email} ({role}), works once, expires in 7 days:
+  {_invite_url(args, token)}")
 
 
 def _label_filter(args) -> dict:
@@ -243,10 +259,26 @@ def cmd_failures(args, engine, retailers):
 def cmd_web(args, engine, retailers):
     from .web import create_app
 
-    app = create_app(engine, args.retailers_dir)
+    app = create_app(engine, args.retailers_dir, secret_key=_secret_key())
     print(f"Competitive Edge dashboard: http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
-    # Local only: there is no sign-in yet, so never listen on other interfaces.
+    # This is Flask's development server: fine on this computer, not for the internet.
+    # Hosting puts a production server and HTTPS in front of it.
     app.run(host="127.0.0.1", port=args.port, debug=False)
+
+
+def _secret_key() -> str:
+    """CE_SECRET_KEY if set, otherwise a random key kept in .ce_secret_key (gitignored),
+    so sign-ins survive restarts."""
+    import os
+    import secrets
+    from pathlib import Path
+
+    if os.environ.get("CE_SECRET_KEY"):
+        return os.environ["CE_SECRET_KEY"]
+    path = Path(".ce_secret_key")
+    if not path.exists():
+        path.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+    return path.read_text(encoding="utf-8").strip()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -264,6 +296,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("email", nargs="?", help="teammate email (invite)")
     a.add_argument("--admin", help="admin email (create)")
     a.add_argument("--role", default="member", choices=["member", "admin"])
+    a.add_argument("--base-url", default="http://127.0.0.1:8050", help="where the dashboard is, for invite links")
     a.set_defaults(func=cmd_account)
 
     def scoped(name, help_, func):

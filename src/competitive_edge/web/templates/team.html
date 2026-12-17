@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Team{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{{ account.company_name }}</span>
+    <h1>Team</h1>
+    <p class="sub">Everyone here sees {{ account.company_name }}'s competitor data, and nothing from any other company.</p>
+  </div>
+</div>
+
+{% if invite_link %}
+<section class="card invite-ready">
+  <h2>Invite link for {{ invite_link.email }}</h2>
+  <p class="meta">Send them this link. It works once and expires in 7 days. For security it won't be shown again; invite them again if it's lost.</p>
+  <div class="copy-row">
+    <input class="input plain-input" id="invite-url" value="{{ invite_link.url }}" readonly onclick="this.select()">
+    <button class="button" type="button" onclick="navigator.clipboard.writeText(document.getElementById('invite-url').value); this.textContent='Copied'">Copy link</button>
+  </div>
+</section>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <div class="section-head"><h2>Members</h2><span class="meta">{{ members|length }}</span></div>
+    <ul class="feed">
+      {% for m in members %}
+      <li>
+        <span class="avatar" aria-hidden="true">{{ (m.name or m.email)[:1]|upper }}</span>
+        <div class="grow">
+          <span class="title">{{ m.name or m.email }}{% if m.id == user.id %} <span class="meta" style="display:inline">(you)</span>{% endif %}</span>
+          <span class="meta">{{ m.email }} · {{ 'last signed in ' ~ (m.last_login_at|ago) if m.last_login_at else ('invited, not joined yet' if not m.password_hash else 'never signed in') }}</span>
+        </div>
+        <span class="badge {{ 'good' if m.role == 'admin' else 'muted' }}">{{ m.role|capitalize }}</span>
+        {% if user.role == 'admin' and m.id != user.id %}
+        <form method="post" action="{{ url_for('team_remove', aid=account.id, uid=m.id) }}" onsubmit="return confirm('Remove {{ m.email }} from {{ account.company_name }}?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button class="button ghost small" type="submit">Remove</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Invite a teammate</h2>
+    {% if user.role == 'admin' %}
+    <form method="post" action="{{ url_for('team_invite', aid=account.id) }}" class="auth-form" style="margin-top:14px">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label><span>Email</span><input class="input plain-input" type="email" name="email" required></label>
+      <label><span>Role</span>
+        <select class="select" name="role" style="width:100%">
+          <option value="member">Member: sees and corrects everything</option>
+          <option value="admin">Admin: also manages the team</option>
+        </select></label>
+      <button class="button" type="submit">Create invite link</button>
+    </form>
+    {% else %}
+      <p class="empty" style="margin-top:10px">Ask an admin to invite people.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

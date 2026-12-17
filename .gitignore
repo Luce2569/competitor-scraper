@@ -12,3 +12,4 @@ logs/
 *.db-journal
 *.db-wal
 *.db-shm
+.ce_secret_key

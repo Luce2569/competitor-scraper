@@ -7,7 +7,6 @@ from competitive_edge.labelling import Listing, RuleLabeller, label_listings
 from competitive_edge.models import (
     Account, Competitor, LabelCorrection, ListingLabel, TrackedProduct, WatchedRange,
 )
-from competitive_edge.web import create_app
 
 BASE = "https://www.bonds.com.au"
 BLACK = f"{BASE}/logo-cushioned-quarter-crew-3-pack-black-lxa1-bac.html"
@@ -77,21 +76,22 @@ def test_invalid_corrections_are_refused(engine, bad):
         correct_labels(s, BLACK, bad)
 
 
-def test_correcting_through_the_dashboard(engine):
-    client = create_app(engine).test_client()
+def test_correcting_through_the_dashboard(engine, signed_in):
+    client = signed_in(engine, 1)
     page = client.get("/a/1/labels").data.decode()
     assert "Logo Cushioned Quarter Crew 3 Pack" in page
     form = client.get(f"/a/1/labels/edit?url={BLACK}").data.decode()
     assert "other colourway" in form
 
-    r = client.post("/a/1/labels/edit", data={**GOOD, "url": BLACK, "siblings": "1", "next": "/a/1/labels"})
+    r = client.post("/a/1/labels/edit", data={**GOOD, "url": BLACK, "siblings": "1", "next": "/a/1/labels",
+                                              "csrf": client.csrf})
     assert r.status_code == 302 and r.headers["Location"].endswith("/a/1/labels")
     assert "2 listings updated" in client.get("/a/1/labels").data.decode()
 
-    r = client.post("/a/1/labels/edit", data={**GOOD, "style": "underwire", "url": BLACK})
+    r = client.post("/a/1/labels/edit", data={**GOOD, "style": "underwire", "url": BLACK, "csrf": client.csrf})
     assert r.status_code == 200 and "not a style of socks" in r.data.decode()
 
     # Never redirect off-site.
     for target in ("https://evil.example/", "//evil.example/"):
-        r = client.post("/a/1/labels/edit", data={**GOOD, "url": BLACK, "next": target})
+        r = client.post("/a/1/labels/edit", data={**GOOD, "url": BLACK, "next": target, "csrf": client.csrf})
         assert r.headers["Location"].endswith("/a/1/labels")

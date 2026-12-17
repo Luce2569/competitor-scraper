@@ -13,7 +13,7 @@ URL = "https://www.shop.example.com.au/product/womens-crew-socks-3-pack"
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, signed_in):
     engine = make_engine(f"sqlite:///{tmp_path / 'web.db'}")
     init_db(engine)
     day = datetime(2026, 12, 10, tzinfo=timezone.utc)
@@ -39,9 +39,7 @@ def client(tmp_path):
                            colour_family="black", main_fibre="cotton", source="rules", taxonomy_version=1,
                            input_hash="x"))
         s.add(ScrapeRun(retailer="bonds", status="ok", listings_ok=1, started_at=day, finished_at=day))
-    app = create_app(engine)
-    app.testing = True
-    return app.test_client(), p.id, hidden.id
+    return signed_in(engine, 1), p.id, hidden.id
 
 
 def test_pages_render(client):
