@@ -396,6 +396,17 @@ def create_app(
                 session["invite_link"] = {"email": user.email, "url": url_for("invite", token=token, _external=True)}
         return redirect(url_for("team", aid=aid))
 
+    @app.post("/a/<int:aid>/me/digest")
+    def my_digest(aid: int):
+        choice = request.form.get("digest")
+        if choice not in ("daily", "weekly", "off"):
+            abort(400)
+        with session_scope(engine) as s:
+            s.get(User, g.user.id).digest = choice
+        flash({"daily": "You'll get an email after each nightly run that finds changes.",
+               "weekly": "You'll get a weekly email on Mondays.", "off": "Email digests turned off."}[choice])
+        return redirect(url_for("team", aid=aid))
+
     @app.post("/a/<int:aid>/team/<int:uid>/remove")
     def team_remove(aid: int, uid: int):
         require_admin()

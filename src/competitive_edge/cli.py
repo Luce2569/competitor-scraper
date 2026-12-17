@@ -256,6 +256,15 @@ def cmd_failures(args, engine, retailers):
                      ["retailer", "started (UTC)", "status", "success"]))
 
 
+def cmd_digest(args, engine, retailers):
+    from . import digest
+
+    with session_scope(engine) as s:
+        report = digest.send_all(s, args.base_url, out_dir=args.out_dir)
+    print("
+".join(report) or "No digests due, or nothing changed.")
+
+
 def cmd_web(args, engine, retailers):
     from .web import create_app
 
@@ -364,6 +373,11 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("url")
 
     scoped("failures", "products that failed to update, and recent runs", cmd_failures)
+
+    dg = sub.add_parser("digest", help="email each person their due digest of competitor changes")
+    dg.add_argument("--base-url", default="http://127.0.0.1:8050", help="dashboard address for links in the email")
+    dg.add_argument("--out-dir", default="digests", help="where previews go when no SMTP server is set")
+    dg.set_defaults(func=cmd_digest)
 
     wb = sub.add_parser("web", help="open the dashboard on this computer (http://127.0.0.1:8050)")
     wb.add_argument("--port", type=int, default=8050)

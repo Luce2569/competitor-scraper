@@ -13,3 +13,4 @@ logs/
 *.db-wal
 *.db-shm
 .ce_secret_key
+digests/

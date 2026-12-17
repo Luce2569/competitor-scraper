@@ -403,3 +403,7 @@ table.data a.sort.active { color: var(--text); }
 .file-input { height: auto; padding: 9px 12px; }
 .file-input::file-selector-button { font: inherit; font-size: 12.5px; margin-right: 10px; padding: 5px 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--inset); color: var(--text); cursor: pointer; }
+
+.digest-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.toggle-pill.choice { margin: 0; align-items: flex-start; gap: 10px; }
+.toggle-pill.choice input { display: inline; margin-top: 3px; accent-color: var(--accent); }

@@ -9,3 +9,5 @@ for /f %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd"') d
 echo ==== %DATE% %TIME% ==== >> "logs\run-%TODAY%.log"
 ".venv\Scripts\ce.exe" --db sqlite:///pilot.db run >> "logs\run-%TODAY%.log" 2>&1
 echo exit code %ERRORLEVEL% >> "logs\run-%TODAY%.log"
+rem Then email each person their digest (or save previews to digests\ until SMTP is set up).
+".venv\Scripts\ce.exe" --db sqlite:///pilot.db digest >> "logs\run-%TODAY%.log" 2>&1

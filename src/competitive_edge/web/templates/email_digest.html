@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-AU">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{ d.subject }}</title></head>
+<body style="margin:0;padding:0;background:#f4f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0c0c10;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6;">
+    <tr><td align="center" style="padding:28px 12px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;">
+        <tr><td style="padding:28px 32px 20px;background:linear-gradient(120deg,#7b61ff,#3f74f0 55%,#10b4cf);background-color:#5b46e8;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.85;">Competitive Edge · {{ d.account.company_name }}</div>
+          <div style="font-size:24px;font-weight:700;letter-spacing:-.02em;margin-top:6px;">{{ d.total }} competitor change{{ 's' if d.total != 1 }}</div>
+          <div style="font-size:14px;opacity:.9;margin-top:4px;">{% for title, items in d.sections %}{{ items|length }} {{ title|lower }}{{ ' · ' if not loop.last }}{% endfor %}</div>
+        </td></tr>
+        {% for title, items in d.sections %}
+        <tr><td style="padding:22px 32px 6px;">
+          <div style="font-size:15px;font-weight:700;margin-bottom:8px;">{{ title }} <span style="color:#8a8a94;font-weight:400;">{{ items|length }}</span></div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            {% for it in items[:25] %}
+            <tr>
+              <td width="56" style="padding:8px 12px 8px 0;vertical-align:top;">
+                {% if it.image_url %}<img src="{{ it.image_url }}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border-radius:10px;object-fit:cover;background:#f2f2f0;">{% endif %}
+              </td>
+              <td style="padding:8px 0;vertical-align:top;border-bottom:1px solid #eeeef2;">
+                <a href="{{ base }}/a/{{ d.account.id }}/products/{{ it.product_id }}" style="color:#0c0c10;font-weight:600;font-size:14px;text-decoration:none;">{{ it.name }}</a>
+                <div style="font-size:13px;color:#55555f;margin-top:2px;">{{ it.competitor }} · {{ it.message }}</div>
+              </td>
+            </tr>
+            {% endfor %}
+          </table>
+          {% if items|length > 25 %}<div style="font-size:13px;color:#55555f;padding:8px 0;">and {{ items|length - 25 }} more in the dashboard.</div>{% endif %}
+        </td></tr>
+        {% endfor %}
+        <tr><td style="padding:22px 32px 28px;">
+          <a href="{{ base }}/a/{{ d.account.id }}/" style="display:inline-block;background:#5b46e8;color:#ffffff;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;text-decoration:none;">Open dashboard</a>
+          <p style="font-size:12px;color:#8a8a94;margin:22px 0 0;line-height:1.5;">Prices and stock as observed on public retailer websites.
+            You get this {{ d.user.digest }}. <a href="{{ base }}/a/{{ d.account.id }}/team" style="color:#5b46e8;">Change how often</a>.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
