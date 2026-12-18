@@ -9,6 +9,7 @@
     (function () { var t = localStorage.getItem("ce-theme"); if (t) document.documentElement.dataset.theme = t; })();
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <div class="glow" aria-hidden="true"></div>
@@ -37,6 +38,11 @@
       <a href="{{ url_for('team', aid=account.id) }}" {% if ep == 'team' %}aria-current="page"{% endif %}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/></svg>
         Team</a>
+      {% if user and user.is_operator %}
+      <a href="{{ url_for('ops_sites') }}" {% if ep in ('ops_sites', 'ops_site') %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+        Review sites</a>
+      {% endif %}
       <a href="{{ url_for('health', aid=account.id) }}" {% if ep == 'health' %}aria-current="page"{% endif %}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
         Data health</a>

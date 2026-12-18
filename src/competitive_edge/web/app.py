@@ -13,6 +13,7 @@ import hmac
 import io
 import secrets
 import statistics
+import threading
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -23,7 +24,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
-from .. import auth, export, tracking
+from .. import auth, export, onboarding, tracking
 from ..corrections import CorrectionError, correct_labels, recent_corrections, sibling_urls
 from ..models import (
     Account,
@@ -33,6 +34,7 @@ from ..models import (
     ListingLabel,
     Observation,
     ScrapeRun,
+    SiteRequest,
     TrackedProduct,
     WatchedRange,
 )
@@ -63,6 +65,7 @@ PUBLIC_ENDPOINTS = {"login", "invite", "signup", "static"}
 def create_app(
     engine: Engine, retailers_dir: str | None = None, secret_key: str | None = None,
     allow_signup: bool | None = None, secure_cookies: bool | None = None,
+    run_checks_inline: bool = False, check_fetcher_factory=None,
 ) -> Flask:
     app = Flask(__name__)
     key = secret_key or os.environ.get("CE_SECRET_KEY")
@@ -275,15 +278,24 @@ def create_app(
 
     # -- tracking setup (PRD US2, US3) --------------------------------------------------
 
-    enabled_retailers = {k: r for k, r in load_retailers(retailers_dir).items() if r.enabled}
+    def enabled_retailers() -> dict:
+        # Read on every request: approving a new website adds a retailer file.
+        return {k: r for k, r in load_retailers(retailers_dir).items() if r.enabled}
+
+    @app.before_request
+    def refresh_retailer_names():
+        retailer_names.clear()
+        retailer_names.update({k: r.name for k, r in load_retailers(retailers_dir).items()})
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # CSV uploads
 
     @app.get("/a/<int:aid>/tracking")
     def tracking_page(aid: int):
         with session_scope(engine) as s:
             account = account_or_404(s, aid)
-            return render_template("tracking.html", **common(s, account),
-                                   ranges=tracking.range_summary(s, account), retailers=enabled_retailers,
+            site_requests = s.scalars(select(SiteRequest).where(SiteRequest.account_id == aid)
+                                      .order_by(SiteRequest.created_at.desc()).limit(20)).all()
+            return render_template("tracking.html", **common(s, account), site_requests=site_requests,
+                                   ranges=tracking.range_summary(s, account), retailers=enabled_retailers(),
                                    departments=DEPARTMENTS, categories=CATEGORIES)
 
     @app.post("/a/<int:aid>/tracking/range")
@@ -299,12 +311,12 @@ def create_app(
             try:
                 if not competitor or not name:
                     raise tracking.TrackingError("Give the competitor and a name for the range.")
-                if f.get("retailer") not in enabled_retailers:
+                if f.get("retailer") not in enabled_retailers():
                     raise tracking.TrackingError("Choose one of the retailers listed.")
                 if "category" not in label_filter:
                     raise tracking.TrackingError("Choose a category.")
                 tracking.watch_labelled_range(s, account, competitor, name, f["retailer"], label_filter,
-                                              enabled_retailers, seeds or None)
+                                              enabled_retailers(), seeds or None)
             except tracking.TrackingError as exc:
                 flash(str(exc), "error")
             else:
@@ -324,7 +336,7 @@ def create_app(
                 return redirect(url_for("tracking_page", aid=aid))
             for url in urls[:500]:
                 try:
-                    _, created = tracking.track_url(s, account, competitor, url, enabled_retailers,
+                    _, created = tracking.track_url(s, account, competitor, url, enabled_retailers(),
                                                     (request.form.get("category") or None))
                     added += created
                 except tracking.TrackingError as exc:
@@ -347,7 +359,7 @@ def create_app(
             with session_scope(engine) as s:
                 account = account_or_404(s, aid)
                 try:
-                    result = tracking.import_csv(s, account, path, enabled_retailers,
+                    result = tracking.import_csv(s, account, path, enabled_retailers(),
                                                  (request.form.get("competitor") or "").strip() or None)
                 except (UnicodeDecodeError, ValueError):
                     flash("That file couldn't be read. Save your spreadsheet as CSV (UTF-8) and try again.", "error")
@@ -373,6 +385,68 @@ def create_app(
                 abort(404)
             flash(f"{'Resumed' if action == 'resume' else 'Paused'} {rng.name}.")
         return redirect(url_for("tracking_page", aid=aid))
+
+    # -- adding a new website (self-serve, operator-approved) -----------------------------
+
+    def start_check(request_id: int) -> None:
+        if run_checks_inline:
+            onboarding.run_check(engine, request_id, check_fetcher_factory)
+        else:
+            threading.Thread(target=onboarding.run_check, args=(engine, request_id, check_fetcher_factory),
+                             daemon=True, name=f"site-check-{request_id}").start()
+
+    @app.post("/a/<int:aid>/sites")
+    def request_site(aid: int):
+        require_admin()
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            try:
+                req = onboarding.request_site(s, account, g.user, request.form.get("url", ""), load_retailers(retailers_dir))
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("tracking_page", aid=aid))
+            rid, domain = req.id, req.domain
+        start_check(rid)
+        flash(f"Checking {domain}. This takes about a minute; then it goes to our team for a quick review.")
+        return redirect(url_for("tracking_page", aid=aid))
+
+    def require_operator() -> None:
+        if g.user is None or not g.user.is_operator:
+            abort(404)
+
+    @app.get("/ops/sites")
+    def ops_sites():
+        require_operator()
+        with session_scope(engine) as s:
+            account = s.get(Account, g.user.account_id)
+            rows = s.execute(select(SiteRequest, Account.company_name).join(Account, Account.id == SiteRequest.account_id)
+                             .order_by(SiteRequest.created_at.desc()).limit(200)).all()
+            return render_template("ops_sites.html", **common(s, account), rows=rows)
+
+    @app.get("/ops/sites/<int:rid>")
+    def ops_site(rid: int):
+        require_operator()
+        with session_scope(engine) as s:
+            account = s.get(Account, g.user.account_id)
+            req = s.get(SiteRequest, rid)
+            if req is None:
+                abort(404)
+            company = s.get(Account, req.account_id).company_name
+            return render_template("ops_site.html", **common(s, account), req=req, company=company,
+                                   a=onboarding.SiteAssessment.from_dict(req.assessment) if req.assessment else None)
+
+    @app.post("/ops/sites/<int:rid>/review")
+    def ops_review(rid: int):
+        require_operator()
+        with session_scope(engine) as s:
+            try:
+                key = onboarding.review_site(s, rid, g.user.email, request.form.get("decision", ""),
+                                             request.form.get("terms", ""), request.form.get("notes", ""), retailers_dir)
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("ops_site", rid=rid))
+        flash(f"Approved: switched on as '{key}'. The customer can add ranges now." if key else "Declined.")
+        return redirect(url_for("ops_sites"))
 
     @app.get("/a/<int:aid>/team")
     def team(aid: int):

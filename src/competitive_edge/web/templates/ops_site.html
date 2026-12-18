@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ req.domain }}{% endblock %}
+{% macro tick(ok) %}{% if ok %}<span class="badge good"><span class="dot good"></span>Yes</span>{% else %}<span class="badge critical"><span class="dot critical"></span>No</span>{% endif %}{% endmacro %}
+{% block content %}
+<a class="crumb" href="{{ url_for('ops_sites') }}">← All requests</a>
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Requested by {{ company }} · {{ req.created_at|when }}</span>
+    <h1>{{ a.site_name if a and a.site_name else req.domain }}</h1>
+    <p class="sub"><a class="more" style="margin:0" href="{{ req.url }}" target="_blank" rel="noopener noreferrer">{{ req.url }} ↗</a></p>
+  </div>
+</div>
+
+{% if not a %}
+  <div class="card"><div class="empty-state">The automatic check is still running. Refresh in a minute.</div></div>
+{% else %}
+<section class="tiles">
+  <div class="tile {{ 'hero' if a.status == 'ready' }}"><span class="tile-label">Automatic check</span>
+    <span class="tile-value" style="font-size:26px">{{ {'ready': 'Ready', 'needs_work': 'Needs setup', 'blocked': 'Blocked', 'failed': 'Failed'}.get(a.status, a.status) }}</span>
+    <span class="tile-foot">{{ a.summary }}</span></div>
+  <div class="tile"><span class="tile-label">Products found</span><span class="tile-value">{{ a.product_count }}</span>
+    <span class="tile-foot">{{ a.platform or 'Platform not recognised' }}</span></div>
+  <div class="tile"><span class="tile-label">robots.txt allows us</span><span class="tile-value" style="font-size:26px">{{ 'Yes' if a.robots_ok else 'No' }}</span>
+    <span class="tile-foot">{{ a.robots_notes|join(' ') or 'No special rules for us' }}</span></div>
+  <div class="tile"><span class="tile-label">Prices readable</span><span class="tile-value">{{ '%.0f%%'|format((a.field_coverage.get('price', 0)) * 100) }}</span>
+    <span class="tile-foot">of {{ a.samples|selectattr('fields')|list|length }} sample pages</span></div>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>What we can read</h2>
+    <table class="data" style="margin-top:10px">
+      <tbody>
+      {% for f in ['name', 'price', 'stock_status', 'image_url', 'colours', 'materials', 'sizes_in_stock'] %}
+        <tr><td>{{ {'stock_status': 'stock', 'image_url': 'image', 'sizes_in_stock': 'sizes in stock'}.get(f, f)|capitalize }}</td>
+            <td class="num">{{ '%.0f%%'|format(a.field_coverage.get(f, 0) * 100) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="meta">Fields below 100% can get extraction rules later (retailers/&lt;key&gt;.yaml), or from the AI scrape monitor.</p>
+  </section>
+  <section class="card">
+    <h2>Sample pages</h2>
+    <ul class="plain" style="margin-top:8px">
+      {% for s in a.samples %}
+      <li><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.name or s.url.rsplit('/', 1)[-1] }}</a>
+        <span class="meta">{% if s.error %}{{ s.error }}{% else %}{{ ('$' ~ s.price) if s.price else 'no price' }} · {{ s.fields.values()|select|list|length }}/{{ s.fields|length }} fields{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    <p class="meta">Product list: {{ a.sitemap_url or 'none found' }}{% if a.product_url_pattern %} · product addresses match <code>{{ a.product_url_pattern }}</code>{% endif %}</p>
+  </section>
+</div>
+
+{% if req.status == 'needs_review' %}
+<section class="card">
+  <h2>Your review</h2>
+  <p class="sub">
+    {% if a.terms_url %}Read the site's terms of use: <a class="more" style="margin:0" href="{{ a.terms_url }}" target="_blank" rel="noopener noreferrer">{{ a.terms_url }} ↗</a>
+    {% else %}No terms link was found on the home page; look for one in the site's footer.{% endif %}
+    Look for anything forbidding automated access, scraping, or commercial use of its information.
+  </p>
+  <form method="post" action="{{ url_for('ops_review', rid=req.id) }}" class="auth-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="digest-choice">
+      {% for value, title, desc in [('ok', 'Terms are OK', 'Nothing forbids automated access to public product information'),
+                                    ('forbids', 'Terms forbid it', 'They ban scraping or automated access'),
+                                    ('unsure', 'Not sure', 'Needs legal advice before switching on')] %}
+      <label class="toggle-pill wide choice"><input type="radio" name="terms" value="{{ value }}" required>
+        <span><strong>{{ title }}</strong><span class="meta block">{{ desc }}</span></span></label>
+      {% endfor %}
+    </div>
+    <label><span>Notes (shown to the customer if declined; saved with the site's review)</span>
+      <textarea class="input plain-input textarea" name="notes" rows="2"></textarea></label>
+    <div class="cta-row">
+      <button class="button" type="submit" name="decision" value="approve">Approve and switch on</button>
+      <button class="button ghost" type="submit" name="decision" value="decline" formnovalidate>Decline</button>
+    </div>
+    <p class="meta">Only "Terms are OK" can be approved. Approving writes retailers/&lt;key&gt;.yaml with your review recorded, and the site joins the next nightly run.</p>
+  </form>
+</section>
+{% else %}
+<section class="card"><div class="empty-state">{{ req.status|capitalize }}{% if req.reviewed_by %} by {{ req.reviewed_by }} {{ req.reviewed_at|ago }}{% endif %}{% if req.retailer_key %} as <code>{{ req.retailer_key }}</code>{% endif %}.{% if req.review_notes %} Notes: {{ req.review_notes }}{% endif %}</div></section>
+{% endif %}
+{% endif %}
+{% endblock %}

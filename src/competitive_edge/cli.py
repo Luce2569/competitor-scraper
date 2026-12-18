@@ -73,8 +73,8 @@ def cmd_account(args, engine, retailers):
                 email, role = args.email, args.role
         except auth.AuthError as exc:
             raise tracking.TrackingError(str(exc)) from exc
-    print(f"Invite link for {email} ({role}), works once, expires in 7 days:
-  {_invite_url(args, token)}")
+    print(f"Invite link for {email} ({role}), works once, expires in 7 days:")
+    print(f"  {_invite_url(args, token)}")
 
 
 def _label_filter(args) -> dict:
@@ -261,8 +261,32 @@ def cmd_digest(args, engine, retailers):
 
     with session_scope(engine) as s:
         report = digest.send_all(s, args.base_url, out_dir=args.out_dir)
-    print("
-".join(report) or "No digests due, or nothing changed.")
+    for line in report or ["No digests due, or nothing changed."]:
+        print(line)
+
+
+def cmd_operator(args, engine, retailers):
+    from sqlalchemy import func
+
+    from .models import User
+
+    with session_scope(engine) as s:
+        user = s.scalar(select(User).where(func.lower(User.email) == args.email.lower()))
+        if user is None:
+            raise tracking.TrackingError(f"No user {args.email}")
+        user.is_operator = not args.remove
+    print(f"{args.email} {'is no longer' if args.remove else 'is now'} an operator (reviews new websites).")
+
+
+def cmd_check_site(args, engine, retailers):
+    from .onboarding import assess_site
+
+    a = assess_site(args.url)
+    print(f"{a.domain}: {a.status.upper()}  {a.summary}")
+    print(f"  platform: {a.platform or '?'} | robots ok: {a.robots_ok} | products: {a.product_count} | sitemap: {a.sitemap_url}")
+    print(f"  terms: {a.terms_url or 'not found'}")
+    for f, v in a.field_coverage.items():
+        print(f"  {f:15} {v:.0%}")
 
 
 def cmd_web(args, engine, retailers):
@@ -378,6 +402,15 @@ def build_parser() -> argparse.ArgumentParser:
     dg.add_argument("--base-url", default="http://127.0.0.1:8050", help="dashboard address for links in the email")
     dg.add_argument("--out-dir", default="digests", help="where previews go when no SMTP server is set")
     dg.set_defaults(func=cmd_digest)
+
+    op = sub.add_parser("operator", help="let a user review and approve new websites")
+    op.add_argument("email")
+    op.add_argument("--remove", action="store_true")
+    op.set_defaults(func=cmd_operator)
+
+    cs = sub.add_parser("check-site", help="run the automatic new-website check")
+    cs.add_argument("url")
+    cs.set_defaults(func=cmd_check_site)
 
     wb = sub.add_parser("web", help="open the dashboard on this computer (http://127.0.0.1:8050)")
     wb.add_argument("--port", type=int, default=8050)

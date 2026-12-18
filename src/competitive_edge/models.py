@@ -63,6 +63,8 @@ class User(Base):
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     digest: Mapped[str] = mapped_column(String(10), default="daily")  # daily | weekly | off
+    # Competitive Edge staff (not a customer role): reviews and approves new websites.
+    is_operator: Mapped[bool] = mapped_column(Boolean, default=False)
     last_digest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     account: Mapped[Account] = relationship(back_populates="users")
@@ -247,6 +249,27 @@ class ListingLabel(Base):
     taxonomy_version: Mapped[int] = mapped_column(Integer)
     input_hash: Mapped[str] = mapped_column(String(64))  # relabel when the description changes
     labelled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SiteRequest(Base):
+    """A customer asked to track a new website. Checked automatically, then
+    approved or declined by an operator (the terms-of-use decision stays human)."""
+
+    __tablename__ = "site_request"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("account.id"), index=True)
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    url: Mapped[str] = mapped_column(String(500))
+    domain: Mapped[str] = mapped_column(String(255), index=True)
+    # checking | needs_review | approved | declined | blocked | failed
+    status: Mapped[str] = mapped_column(String(20), default="checking")
+    assessment: Mapped[dict | None] = mapped_column(JSON)
+    retailer_key: Mapped[str | None] = mapped_column(String(50))
+    review_notes: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LabelCorrection(Base):

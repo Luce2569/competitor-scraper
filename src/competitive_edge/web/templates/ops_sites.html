@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Review sites{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Operator</span>
+    <h1>Website requests</h1>
+    <p class="sub">Customers' requests to track new websites, checked automatically. Read each site's terms, then approve or decline. Approving switches the site on for every customer.</p>
+  </div>
+</div>
+<section class="card">
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Website</th><th>Requested by</th><th>When</th><th>Check</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for r, company in rows %}
+        <tr>
+          <td class="strong">{{ r.domain }}</td>
+          <td>{{ company }}</td>
+          <td class="nowrap meta-cell">{{ r.created_at|ago }}</td>
+          <td class="notes">{{ r.assessment.summary if r.assessment else 'Running…' }}</td>
+          <td>{% if r.status == 'needs_review' %}<span class="badge warning"><span class="dot warning"></span>Needs review</span>
+              {% elif r.status == 'approved' %}<span class="badge good"><span class="dot good"></span>Approved</span>
+              {% elif r.status == 'checking' %}<span class="badge muted">Checking</span>
+              {% else %}<span class="badge critical">{{ r.status|label|capitalize }}</span>{% endif %}</td>
+          <td><a class="button {{ '' if r.status == 'needs_review' else 'ghost' }} small" href="{{ url_for('ops_site', rid=r.id) }}">{{ 'Review' if r.status == 'needs_review' else 'View' }}</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty-state">No website requests yet.</div>{% endif %}
+</section>
+{% endblock %}

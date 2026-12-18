@@ -39,6 +39,7 @@ class RobotsRules:
     rules: list[Rule] = field(default_factory=list)
     crawl_delay: float | None = None
     disallow_all: bool = False
+    sitemaps: list[str] = field(default_factory=list)  # Sitemap: lines, which apply to every crawler
 
     @classmethod
     def parse(cls, text: str, product_token: str) -> RobotsRules:
@@ -48,13 +49,16 @@ class RobotsRules:
         rules: list[Rule] = []
         delay: float | None = None
         in_rules = False
+        sitemaps: list[str] = []
         for raw in text.splitlines():
             line = raw.split("#", 1)[0].strip()
             if ":" not in line:
                 continue
             key, value = (s.strip() for s in line.split(":", 1))
             key = key.lower()
-            if key == "user-agent":
+            if key == "sitemap":
+                sitemaps.append(value)
+            elif key == "user-agent":
                 if in_rules:  # a new group starts
                     groups.append((agents, rules, delay))
                     agents, rules, delay, in_rules = [], [], None, False
@@ -75,7 +79,7 @@ class RobotsRules:
 
         mine = [g for g in groups if any(a != "*" and a in token for a in g[0])]
         chosen = mine or [g for g in groups if "*" in g[0]]
-        merged = cls()
+        merged = cls(sitemaps=sitemaps)
         for _, group_rules, group_delay in chosen:
             merged.rules.extend(group_rules)
             if group_delay is not None:

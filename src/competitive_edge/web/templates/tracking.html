@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Tracking{% endblock %}
+{% block head %}{% if site_requests|selectattr('status', 'equalto', 'checking')|list %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -37,6 +38,39 @@
   </div>
   {% else %}
     <div class="empty-state">Nothing tracked yet. Add a competitor's range below.</div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="section-head">
+    <div><h2>Add a website</h2>
+      <span class="meta block">A competitor's own store, or a retailer that isn't listed yet. We check it automatically: whether it allows crawlers, what platform it runs on, and whether prices can be read. Then our team gives it a quick review, usually within a day.</span></div>
+  </div>
+  {% if user.role == 'admin' %}
+  <form method="post" action="{{ url_for('request_site', aid=account.id) }}" class="copy-row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input class="input plain-input" name="url" required placeholder="www.competitor.com.au" autocomplete="url">
+    <button class="button" type="submit">Check website</button>
+  </form>
+  {% endif %}
+  {% if site_requests %}
+  <ul class="feed" style="margin-top:14px">
+    {% for r in site_requests %}
+    <li>
+      <div class="grow">
+        <span class="title">{{ r.domain }}</span>
+        <span class="meta">{% if r.assessment %}{{ r.assessment.summary }}{% elif r.status == 'checking' %}Checking now, this page refreshes by itself.{% endif %}
+          {% if r.status in ('approved', 'declined') and r.review_notes %} Note: {{ r.review_notes }}{% endif %}</span>
+      </div>
+      {% if r.status == 'checking' %}<span class="badge muted"><span class="dot muted"></span>Checking…</span>
+      {% elif r.status == 'needs_review' %}<span class="badge warning"><span class="dot warning"></span>Waiting for review</span>
+      {% elif r.status == 'approved' %}<span class="badge good"><span class="dot good"></span>Ready: add a range</span>
+      {% elif r.status == 'declined' %}<span class="badge critical"><span class="dot critical"></span>Not available</span>
+      {% elif r.status == 'blocked' %}<span class="badge critical"><span class="dot critical"></span>Site doesn't allow it</span>
+      {% else %}<span class="badge serious"><span class="dot critical"></span>Check failed</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
 </section>
 
