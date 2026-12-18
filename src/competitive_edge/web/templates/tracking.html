@@ -58,7 +58,7 @@
     {% for r in site_requests %}
     <li>
       <div class="grow">
-        <span class="title">{{ r.domain }}</span>
+        <a class="title" href="{{ url_for('site_request', aid=account.id, rid=r.id) }}">{{ r.domain }} →</a>
         <span class="meta">{% if r.assessment %}{{ r.assessment.summary }}{% elif r.status == 'checking' %}Checking now, this page refreshes by itself.{% endif %}
           {% if r.status in ('approved', 'declined') and r.review_notes %} Note: {{ r.review_notes }}{% endif %}</span>
       </div>

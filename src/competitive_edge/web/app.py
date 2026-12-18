@@ -35,6 +35,7 @@ from ..models import (
     Observation,
     ScrapeRun,
     SiteRequest,
+    SiteRequestNote,
     TrackedProduct,
     WatchedRange,
 )
@@ -410,6 +411,71 @@ def create_app(
         flash(f"Checking {domain}. This takes about a minute; then it goes to our team for a quick review.")
         return redirect(url_for("tracking_page", aid=aid))
 
+    def request_notes(s, rid: int):
+        return s.scalars(select(SiteRequestNote).where(SiteRequestNote.request_id == rid)
+                         .order_by(SiteRequestNote.created_at)).all()
+
+    def own_request(s, aid: int, rid: int) -> SiteRequest:
+        req = s.get(SiteRequest, rid)
+        if req is None or req.account_id != aid:
+            abort(404)
+        return req
+
+    @app.get("/a/<int:aid>/sites/<int:rid>")
+    def site_request(aid: int, rid: int):
+        with session_scope(engine) as s:
+            account = account_or_404(s, aid)
+            req = own_request(s, aid, rid)
+            return render_template("site_request.html", **common(s, account), req=req, notes=request_notes(s, rid),
+                                   a=onboarding.SiteAssessment.from_dict(req.assessment) if req.assessment else None)
+
+    @app.post("/a/<int:aid>/sites/<int:rid>/note")
+    def site_request_note(aid: int, rid: int):
+        with session_scope(engine) as s:
+            own_request(s, aid, rid)
+            try:
+                onboarding.add_note(s, rid, g.user.email, "customer", request.form.get("body", ""))
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+        return redirect(url_for("site_request", aid=aid, rid=rid))
+
+    @app.post("/a/<int:aid>/sites/<int:rid>/recheck")
+    def site_request_recheck(aid: int, rid: int):
+        require_admin()
+        with session_scope(engine) as s:
+            own_request(s, aid, rid)
+            try:
+                onboarding.prepare_recheck(s, rid)
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("site_request", aid=aid, rid=rid))
+        start_check(rid)
+        flash("Checking again. This takes about a minute.")
+        return redirect(url_for("site_request", aid=aid, rid=rid))
+
+    @app.post("/ops/sites/<int:rid>/note")
+    def ops_note(rid: int):
+        require_operator()
+        with session_scope(engine) as s:
+            try:
+                onboarding.add_note(s, rid, g.user.email, "operator", request.form.get("body", ""))
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+        return redirect(url_for("ops_site", rid=rid))
+
+    @app.post("/ops/sites/<int:rid>/recheck")
+    def ops_recheck(rid: int):
+        require_operator()
+        with session_scope(engine) as s:
+            try:
+                onboarding.prepare_recheck(s, rid, request.form.get("sitemap_url", ""), request.form.get("sample_urls", ""))
+            except onboarding.RequestError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("ops_site", rid=rid))
+        start_check(rid)
+        flash("Checking again with your hints. Refresh in a minute.")
+        return redirect(url_for("ops_site", rid=rid))
+
     def require_operator() -> None:
         if g.user is None or not g.user.is_operator:
             abort(404)
@@ -433,6 +499,7 @@ def create_app(
                 abort(404)
             company = s.get(Account, req.account_id).company_name
             return render_template("ops_site.html", **common(s, account), req=req, company=company,
+                                   notes=request_notes(s, rid),
                                    a=onboarding.SiteAssessment.from_dict(req.assessment) if req.assessment else None)
 
     @app.post("/ops/sites/<int:rid>/review")

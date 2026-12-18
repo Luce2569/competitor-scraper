@@ -62,3 +62,23 @@
   </div>
 </a>
 {%- endmacro %}
+
+{# Messages on a website request, between the customer and our team. #}
+{% macro notes_thread(notes, action, placeholder) -%}
+<div class="thread">
+  {% for n in notes %}
+  <div class="note {{ n.role }}">
+    <div class="note-head"><strong>{{ 'Competitive Edge team' if n.role == 'operator' else n.author }}</strong>
+      <span class="meta" style="display:inline">· {{ n.created_at|ago }}</span></div>
+    <div class="note-body">{{ n.body }}</div>
+  </div>
+  {% else %}
+  <p class="empty">No messages yet.</p>
+  {% endfor %}
+  <form method="post" action="{{ action }}" class="note-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <textarea class="input plain-input textarea" name="body" rows="2" required placeholder="{{ placeholder }}"></textarea>
+    <button class="button small" type="submit">Send</button>
+  </form>
+</div>
+{%- endmacro %}

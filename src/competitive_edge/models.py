@@ -266,10 +266,24 @@ class SiteRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="checking")
     assessment: Mapped[dict | None] = mapped_column(JSON)
     retailer_key: Mapped[str | None] = mapped_column(String(50))
+    hints: Mapped[dict | None] = mapped_column(JSON)  # operator's re-check hints: sitemap, sample pages
     review_notes: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[str | None] = mapped_column(String(320))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SiteRequestNote(Base):
+    """A message on a website request, between the customer and the operator."""
+
+    __tablename__ = "site_request_note"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("site_request.id"), index=True)
+    author: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(10))  # customer | operator
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class LabelCorrection(Base):

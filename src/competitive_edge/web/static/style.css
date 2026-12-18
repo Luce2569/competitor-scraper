@@ -407,3 +407,13 @@ table.data a.sort.active { color: var(--text); }
 .digest-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .toggle-pill.choice { margin: 0; align-items: flex-start; gap: 10px; }
 .toggle-pill.choice input { display: inline; margin-top: 3px; accent-color: var(--accent); }
+
+/* ---------- request notes ---------- */
+.thread { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.note { padding: 11px 14px; border-radius: 14px; background: var(--inset); max-width: 85%; }
+.note.operator { align-self: flex-start; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.note.customer { align-self: flex-end; }
+.note-head { font-size: 12.5px; margin-bottom: 4px; }
+.note-body { white-space: pre-wrap; font-size: 13.5px; }
+.note-form { display: flex; gap: 10px; align-items: flex-end; margin-top: 6px; }
+.note-form .textarea { flex: 1; min-height: 44px; }

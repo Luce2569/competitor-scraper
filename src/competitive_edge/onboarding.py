@@ -215,13 +215,19 @@ def _infer_pattern(urls: list[str]) -> str | None:
     return pattern if hits >= max(3, len(paths) * 0.5) else None
 
 
-def assess_site(raw_url: str, fetcher: PoliteFetcher | None = None) -> SiteAssessment:
+BLOCKED_MESSAGE = ("The site shows automated visitors a bot-protection check (\"checking your browser\") "
+                   "instead of its pages. We never get around these, so it can't be tracked unless the "
+                   "retailer gives access, for example a product feed or partner program.")
+
+
+def assess_site(raw_url: str, fetcher: PoliteFetcher | None = None, hints: dict | None = None) -> SiteAssessment:
+    """hints (from an operator re-check): {"sitemap_url": str, "sample_urls": [str, ...]}"""
     site = normalise_site_url(raw_url)
     result = SiteAssessment(site_url=site, domain=urlparse(site).hostname.removeprefix("www."))
     own_fetcher = fetcher is None
     fetcher = fetcher or guarded_fetcher()
     try:
-        return _assess(site, result, fetcher)
+        return _assess(site, result, fetcher, hints or {})
     except UnsafeURL as exc:  # e.g. the site redirected to a private address
         result.status, result.summary = "failed", str(exc)
         return result
@@ -230,7 +236,7 @@ def assess_site(raw_url: str, fetcher: PoliteFetcher | None = None) -> SiteAsses
             fetcher.close()
 
 
-def _assess(site: str, result: SiteAssessment, fetcher: PoliteFetcher) -> SiteAssessment:
+def _assess(site: str, result: SiteAssessment, fetcher: PoliteFetcher, hints: dict) -> SiteAssessment:
     # 1. robots.txt
     try:
         rules = fetcher.robots_for(site)
@@ -253,7 +259,7 @@ def _assess(site: str, result: SiteAssessment, fetcher: PoliteFetcher) -> SiteAs
         home = fetcher.get(site)
     except FetchError as exc:
         result.status = "blocked" if exc.kind == "blocked" else "failed"
-        result.summary = f"The home page couldn't be loaded ({exc})."
+        result.summary = BLOCKED_MESSAGE if exc.kind == "blocked" else f"The home page couldn't be loaded ({exc})."
         return result
     result.platform = _detect_platform(home.text)
     result.terms_url = _terms_link(home.text, home.url)
@@ -263,19 +269,25 @@ def _assess(site: str, result: SiteAssessment, fetcher: PoliteFetcher) -> SiteAs
 
     # 3. product list
     candidates = rules.sitemaps or [site + "sitemap.xml", site + "sitemap_index.xml"]
+    if hints.get("sitemap_url"):
+        candidates = [hints["sitemap_url"]] + candidates
     urls, sitemap = _collect_product_urls(fetcher, candidates, result.domain)
     pattern = _infer_pattern(urls)
     if pattern:
         urls = [u for u in urls if re.search(pattern, urlparse(u).path)]
     result.sitemap_url, result.product_url_pattern, result.product_count = sitemap, pattern, len(urls)
-    if not urls:
+    hinted = [u for u in hints.get("sample_urls") or [] if _same_site(u, result.domain)]
+    if not urls and hinted:
+        result.summary = "No product list was found, so only the product pages given were checked."
+    elif not urls:
         result.status = "needs_work"
         result.summary = "No product list (sitemap) was found. A person can set this site up by hand."
         return result
 
     # 4. sample product pages
     step = max(1, len(urls) // SAMPLE_PAGES)
-    for url in [urls[i] for i in range(0, len(urls), step)][:SAMPLE_PAGES]:
+    sample = list(dict.fromkeys(hinted + [urls[i] for i in range(0, len(urls), step)]))[:SAMPLE_PAGES + len(hinted)]
+    for url in sample:
         url = canonical_url(url)
         if not rules.can_fetch(url):
             result.samples.append(SampleResult(url=url, ok=False, error="robots.txt disallows"))
@@ -296,7 +308,11 @@ def _assess(site: str, result: SiteAssessment, fetcher: PoliteFetcher) -> SiteAs
     fetched = [s for s in result.samples if s.fields]
     result.field_coverage = {f: (sum(s.fields[f] for s in fetched) / len(fetched)) if fetched else 0.0 for f in FIELDS}
     if any((s.error or "").startswith("blocked") for s in result.samples):
-        result.status, result.summary = "blocked", "Product pages block our crawler, so this site can't be tracked."
+        result.status, result.summary = "blocked", BLOCKED_MESSAGE
+    elif fetched and min(result.field_coverage[f] for f in REQUIRED) >= 0.8 and not result.product_count:
+        result.status = "needs_work"
+        result.summary = ("Product pages read cleanly, but there's no product list (sitemap), so whole ranges "
+                          "can't be followed. Products can still be tracked by pasting their links.")
     elif fetched and min(result.field_coverage[f] for f in REQUIRED) >= 0.8:
         missing = [f.replace("_", " ") for f in FIELDS if result.field_coverage[f] < 0.5]
         result.status = "ready"
@@ -329,23 +345,31 @@ def approve_site(assessment: SiteAssessment, reviewer: str, terms_decision: str,
         raise ValueError("This site can't be switched on: robots.txt or blocking rules out crawling it.")
     directory = Path(retailers_dir or DEFAULT_DIR)
     known = load_retailers(directory)
+    review = {
+        "terms_of_use": "ok", "robots_txt": "ok", "reviewed_on": date.today().isoformat(), "reviewed_by": reviewer,
+        "notes": (f"Approved through self-serve onboarding. Platform: {assessment.platform or 'unknown'}. "
+                  f"Terms: {assessment.terms_url or 'no link found'}. {notes}").strip(),
+    }
     for r in known.values():
         if r.owns(assessment.site_url):
-            raise ValueError(f"{assessment.domain} is already set up as {r.name}.")
+            if r.enabled:
+                raise ValueError(f"{assessment.domain} is already switched on as {r.name}.")
+            # Already configured but switched off (e.g. awaiting review): switch that file on.
+            path = directory / f"{r.key}.yaml"
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            data["enabled"], data["legal_review"] = True, review
+            data["product_sitemap_url"] = data.get("product_sitemap_url") or assessment.sitemap_url
+            data["product_url_pattern"] = data.get("product_url_pattern") or assessment.product_url_pattern
+            header = f"# {r.name}: switched on by {reviewer} on {date.today()} after review.\n"
+            path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+            return r.key
     key = retailer_key_for(assessment.domain, set(known))
     config = {
         "key": key,
         "name": assessment.site_name or assessment.domain,
         "domains": [assessment.domain],
         "enabled": True,
-        "legal_review": {
-            "terms_of_use": "ok",
-            "robots_txt": "ok",
-            "reviewed_on": date.today().isoformat(),
-            "reviewed_by": reviewer,
-            "notes": (f"Added through self-serve onboarding. Platform: {assessment.platform or 'unknown'}. "
-                      f"Terms: {assessment.terms_url or 'no link found'}. {notes}").strip(),
-        },
+        "legal_review": review,
         "rate_limit_seconds": max(5.0, assessment.crawl_delay or 0),
         "schedule_cron": "0 1 * * *",
         "requires_javascript": False,
@@ -404,10 +428,11 @@ def run_check(engine, request_id: int, fetcher_factory=None) -> None:
     from .models import SiteRequest
 
     with session_scope(engine) as s:
-        url = s.get(SiteRequest, request_id).url
+        req = s.get(SiteRequest, request_id)
+        url, hints = req.url, dict(req.hints or {})
     fetcher = fetcher_factory() if fetcher_factory else None
     try:
-        assessment = assess_site(url, fetcher)
+        assessment = assess_site(url, fetcher, hints)
     except Exception as exc:  # noqa: BLE001 - record any failure for the operator
         assessment = SiteAssessment(site_url=url, domain=urlparse(url).hostname or url, status="failed",
                                     summary=f"The check stopped unexpectedly: {exc}")
@@ -446,3 +471,34 @@ def review_site(session, request_id: int, operator_email: str, decision: str, te
         r.status = "approved" if key else "declined"
         r.retailer_key, r.review_notes, r.reviewed_by, r.reviewed_at = key, notes or None, operator_email, utcnow()
     return key or ""
+
+
+def add_note(session, request_id: int, author: str, role: str, body: str) -> None:
+    """A message on a request, between the customer and the operator."""
+    from .models import SiteRequest, SiteRequestNote
+
+    body = (body or "").strip()
+    if not body:
+        raise RequestError("Write a note first.")
+    if session.get(SiteRequest, request_id) is None:
+        raise RequestError("No such request.")
+    session.add(SiteRequestNote(request_id=request_id, author=author, role=role, body=body[:4000]))
+
+
+def prepare_recheck(session, request_id: int, sitemap_url: str = "", sample_urls: str = "") -> None:
+    """Store optional hints and put the request back to "checking". The caller then starts run_check."""
+    from .models import SiteRequest
+
+    req = session.get(SiteRequest, request_id)
+    if req is None or req.status in ("checking", "approved"):
+        raise RequestError("That request can't be checked again right now.")
+    hints = {}
+    if sitemap_url.strip():
+        hints["sitemap_url"] = sitemap_url.strip()
+    samples = [u for u in sample_urls.split() if u.startswith(("http://", "https://"))][:10]
+    if samples:
+        hints["sample_urls"] = samples
+    for u in [hints.get("sitemap_url", "")] + samples:
+        if u and not _same_site(u, req.domain):
+            raise RequestError(f"{u} isn't on {req.domain}.")
+    req.hints, req.status, req.assessment = hints or None, "checking", None

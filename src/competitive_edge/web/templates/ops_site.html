@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import notes_thread %}
 {% block title %}{{ req.domain }}{% endblock %}
 {% macro tick(ok) %}{% if ok %}<span class="badge good"><span class="dot good"></span>Yes</span>{% else %}<span class="badge critical"><span class="dot critical"></span>No</span>{% endif %}{% endmacro %}
 {% block content %}
@@ -82,4 +83,32 @@
 <section class="card"><div class="empty-state">{{ req.status|capitalize }}{% if req.reviewed_by %} by {{ req.reviewed_by }} {{ req.reviewed_at|ago }}{% endif %}{% if req.retailer_key %} as <code>{{ req.retailer_key }}</code>{% endif %}.{% if req.review_notes %} Notes: {{ req.review_notes }}{% endif %}</div></section>
 {% endif %}
 {% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Messages with {{ company }}</h2>
+    <p class="meta">They see these on their request page. Ask for a page that shows the products they care about, or explain a decision.</p>
+    {{ notes_thread(notes, url_for('ops_note', rid=req.id), 'Write to the customer…') }}
+  </section>
+
+  <section class="card">
+    <h2>Check again</h2>
+    {% if req.status in ('checking', 'approved') %}
+      <p class="empty" style="margin-top:10px">{{ 'A check is running now.' if req.status == 'checking' else 'Already approved.' }}</p>
+    {% else %}
+    <p class="meta">Optionally point the check at things it missed. Both must be on {{ req.domain }}.</p>
+    <form method="post" action="{{ url_for('ops_recheck', rid=req.id) }}" class="auth-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label><span>Product sitemap address</span>
+        <input class="input plain-input" name="sitemap_url" placeholder="https://{{ req.domain }}/sitemap_products_1.xml" value="{{ (req.hints or {}).get('sitemap_url', '') }}"></label>
+      <label><span>Sample product pages (one per line)</span>
+        <textarea class="input plain-input textarea" name="sample_urls" rows="3">{{ ((req.hints or {}).get('sample_urls') or [])|join('\n') }}</textarea></label>
+      <button class="button ghost" type="submit">Run the check again</button>
+    </form>
+    {% endif %}
+    {% if a and a.status == 'blocked' %}
+      <p class="meta" style="margin-top:14px">Blocked sites can't be fixed with hints. We never get around bot protection. The way forward is access from the retailer (a product feed or partner program), or declining.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import notes_thread %}
+{% block title %}{{ req.domain }}{% endblock %}
+{% block head %}{% if req.status == 'checking' %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block content %}
+<a class="crumb" href="{{ url_for('tracking_page', aid=account.id) }}">← Tracking</a>
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Website request · {{ req.created_at|when }}</span>
+    <h1>{{ a.site_name if a and a.site_name and a.site_name != req.domain else req.domain }}</h1>
+    <p class="sub">{% if req.status == 'checking' %}Checking now. This page refreshes by itself.
+      {% elif a %}{{ a.summary }}{% endif %}</p>
+  </div>
+  <div class="cta-row">
+    {% if req.status == 'checking' %}<span class="badge muted"><span class="dot muted"></span>Checking…</span>
+    {% elif req.status == 'needs_review' %}<span class="badge warning"><span class="dot warning"></span>Waiting for review</span>
+    {% elif req.status == 'approved' %}<span class="badge good"><span class="dot good"></span>Ready</span>
+    {% elif req.status == 'declined' %}<span class="badge critical"><span class="dot critical"></span>Not available</span>
+    {% elif req.status == 'blocked' %}<span class="badge critical"><span class="dot critical"></span>Site doesn't allow it</span>
+    {% else %}<span class="badge serious"><span class="dot critical"></span>Check failed</span>{% endif %}
+  </div>
+</div>
+
+{% if req.status == 'approved' %}
+  <div class="alert ok">{{ req.domain }} is switched on. <a class="more" style="margin:0" href="{{ url_for('tracking_page', aid=account.id) }}">Add a range for it →</a></div>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <h2>What we found</h2>
+    {% if a %}
+    <ul class="plain" style="margin-top:10px">
+      <li>Allows crawlers (robots.txt): <strong>{{ 'Yes' if a.robots_ok else ('No' if a.robots_ok is sameas false else 'Couldn\'t tell') }}</strong></li>
+      <li>Platform: <strong>{{ a.platform or 'Not recognised' }}</strong></li>
+      <li>Products found: <strong>{{ a.product_count }}</strong></li>
+      {% if a.field_coverage %}<li>Prices readable: <strong>{{ '%.0f%%'|format(a.field_coverage.get('price', 0) * 100) }}</strong> of sample pages</li>{% endif %}
+    </ul>
+    {% if req.status == 'blocked' %}
+      <p class="meta" style="margin-top:12px">We only collect what a site openly allows. If you have a contact there, they may be able to offer a product feed. Tell us below and we'll follow it up.</p>
+    {% endif %}
+    {% else %}<p class="empty" style="margin-top:10px">Results appear here in about a minute.</p>{% endif %}
+    {% if user.role == 'admin' and req.status in ('needs_review', 'blocked', 'failed', 'declined') %}
+    <form method="post" action="{{ url_for('site_request_recheck', aid=account.id, rid=req.id) }}" style="margin-top:16px">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="button ghost small" type="submit">Check again</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Messages</h2>
+    <p class="meta">Questions or tips for our team, such as a page that shows the products you care about, or a contact at the retailer.</p>
+    {{ notes_thread(notes, url_for('site_request_note', aid=account.id, rid=req.id), 'Write a message…') }}
+  </section>
+</div>
+{% endblock %}

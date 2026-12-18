@@ -24,6 +24,24 @@ USER_AGENT = "CompetitiveEdgeBot/0.1 (+https://competitiveedge.example/bot)"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 BLOCK_STATUSES = {401, 403}
 CAPTCHA_MARKERS = ("captcha", "are you a robot", "access denied", "request unsuccessful")
+# Text of bot-protection "challenge" pages served instead of the real page
+# (seen at Kmart 2026-12-18: "Just a moment… We're checking your browser").
+CHALLENGE_MARKERS = (
+    "checking your browser", "verify you are human", "verifying you are human", "enable javascript and cookies",
+    "attention required", "press & hold", "please verify you are a human", "pardon our interruption",
+    "cf-chl-", "_incapsula_resource", "px-captcha", "challenge-platform", "are you a robot",
+)
+
+
+def is_challenge_page(html: str) -> bool:
+    """A bot check served instead of the page. We report these as blocks and never
+    try to get past them."""
+    head = html[:20000].lower()
+    title = re.search(r"<title[^>]*>(.*?)</title>", head, re.S)
+    if title and any(m in title.group(1) for m in CAPTCHA_MARKERS):
+        return True
+    # Challenge pages are small and say so; real product pages are large and rarely do.
+    return len(html) < 30000 and any(m in head for m in CHALLENGE_MARKERS)
 
 
 class FetchError(Exception):
@@ -138,9 +156,8 @@ class PoliteFetcher:
                 continue
             if resp.status_code >= 400:
                 raise FetchError("http_error", f"HTTP {resp.status_code}")
-            title = re.search(r"<title[^>]*>(.*?)</title>", resp.text[:5000], re.S | re.I)
-            if title and any(m in title.group(1).lower() for m in CAPTCHA_MARKERS):
-                raise FetchError("blocked", "challenge page returned")
+            if is_challenge_page(resp.text):
+                raise FetchError("blocked", "bot-protection challenge page returned instead of the real page")
             return FetchResult(url=str(resp.url), status=resp.status_code, text=resp.text)
         assert last_error is not None
         raise last_error
