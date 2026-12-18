@@ -23,6 +23,7 @@ import os
 from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
 from .. import auth, export, onboarding, tracking
 from ..corrections import CorrectionError, correct_labels, recent_corrections, sibling_urls
@@ -117,6 +118,13 @@ def create_app(
         if aid is not None and aid != g.user.account_id:
             abort(404)  # another company's pages don't exist for you
         return None
+
+    @app.errorhandler(OperationalError)
+    def database_busy(exc):
+        if "locked" not in str(exc).lower():
+            raise exc
+        app.logger.warning("Database busy: %s", exc)
+        return render_template("busy.html"), 503
 
     @app.after_request
     def security_headers(response):

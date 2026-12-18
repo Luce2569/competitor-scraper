@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en-AU" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Busy · Competitive Edge</title>
+  <script>(function () { var t = localStorage.getItem("ce-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-body">
+  <div class="glow" aria-hidden="true"></div>
+  <main class="auth-card">
+    <h1>One moment</h1>
+    <p class="sub">We're saving competitor data right now, so that couldn't be saved. Nothing was lost. Go back and try again in a few seconds.</p>
+    <p><a class="button" href="javascript:history.back()">Go back</a></p>
+  </main>
+</body>
+</html>

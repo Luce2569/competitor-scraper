@@ -341,3 +341,47 @@ def test_csv_import(setup, tmp_path):
         acme = tracking.get_account(s, "Acme")
         result = tracking.import_csv(s, acme, csv_path, {"shop": retailer})
     assert (result.added, result.already_tracked, len(result.errors)) == (1, 1, 2)
+
+
+def test_others_can_save_while_a_run_is_in_progress(setup):
+    """A nightly run once held the database for its whole 40 minutes, so a dashboard
+    save during it failed with "database is locked" (18 Dec). Runs now save as they go."""
+    import threading
+
+    from competitive_edge.models import LabelCorrection
+
+    engine, retailer, shop, fetcher, _ = setup
+    paused, release = threading.Event(), threading.Event()
+    original = shop.__call__
+
+    def slow_product_page(request):
+        if request.url.path == "/product/sock-b":
+            paused.set()
+            release.wait(10)  # the run sits here, mid-scrape, like waiting on a slow site
+        return original(request)
+
+    fetcher.client._transport = httpx.MockTransport(slow_product_page)
+    errors = []
+
+    def run():
+        try:
+            with session_scope(engine) as s:
+                run_retailer(s, retailer, fetcher)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        assert paused.wait(10), "run never reached the product pages"
+        fast = make_engine(str(engine.url))
+        with fast.connect() as conn:
+            conn.exec_driver_sql("PRAGMA busy_timeout=2000")
+        with session_scope(fast) as s:  # someone saves a correction mid-run
+            s.add(LabelCorrection(url="https://x", field="style", new_value="crew"))
+    finally:
+        release.set()
+        worker.join(20)
+    assert not errors
+    with session_scope(engine) as s:
+        assert s.scalar(select(LabelCorrection)) is not None

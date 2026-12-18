@@ -107,6 +107,7 @@ def _discover(
         return fetched[(kind, url)]
 
     for rng in ranges:
+        session.commit()  # one range at a time; never hold the database during network waits
         try:
             listing = fetch(rng.kind, rng.url)
         except FetchError as exc:
@@ -269,6 +270,10 @@ def _scrape_listings(session: Session, run: ScrapeRun, retailer: RetailerConfig,
     on_sale = _sale_section_urls(session, run, retailer, fetcher)
 
     for url, group in by_url.items():
+        # Save what we have before each network wait, so the database is never held
+        # for long: the dashboard can save corrections, notes and sign-ins mid-run,
+        # and a crash keeps everything collected so far.
+        session.commit()
         try:
             page = fetcher.get(url)
         except FetchError as exc:
@@ -357,7 +362,7 @@ def run_retailer(
     fetcher.min_interval = max(fetcher.min_interval, retailer.rate_limit_seconds)
     run = ScrapeRun(retailer=retailer.key)
     session.add(run)
-    session.flush()
+    session.commit()  # visible as "running" straight away
     start_pages = fetcher.pages_fetched
     labeller = labeller or default_labeller()
     try:
